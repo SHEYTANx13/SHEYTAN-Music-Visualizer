@@ -1354,6 +1354,17 @@ jobs:
           set -Eeuo pipefail
           bash scripts/ci/tests/test-sanitizer-portable.sh
 
+      # RUN 46188188887: the macOS lane died twice with ZERO scannable
+      # evidence. The loud-death contract (scripts/ci/loud-death.sh, now
+      # sourced first by build-macos.sh) closes that class; this fixture
+      # proves the trap mechanics on the actual macOS runner before the
+      # build step relies on them.
+      - name: Loud-death evidence contract (fixture)
+        if: ${{ always() && !cancelled() }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/ci/tests/test-loud-death.sh
+
       - name: Build and verify macOS arm64 desktop app
         env:
           SHEYTAN_BUILD_COMMIT: ${{ github.sha }}
@@ -1361,6 +1372,16 @@ jobs:
           SHEYTAN_BUILT_BY: github-actions
         run: |
           set -Eeuo pipefail
+          # RUN 46188188887: step 7 died at ~96 s (the go-test window)
+          # with zero scannable records even though the script carries
+          # the loud-death contract — the one class that bypasses the
+          # script's own traps is a death of THIS OUTER SHELL (for
+          # example a fork/ENOMEM failure while the compiler tree is
+          # under memory pressure). The outer EXIT trap makes even that
+          # class emit a scannable ERROR record. A script that exits 1
+          # after its own records produces this outer record too — two
+          # true lines, never a hidden failure.
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then printf "ERROR: build-macos outer shell exited rc=%s; if no loud-death/gate record appears above, the death happened in this outer shell before the script could record it\n" "$rc" | tee -a ci-logs/phase2-build.log >&2; fi' EXIT
           bash scripts/build/build-macos.sh
 
       - name: Build Wails v3 web shell (app-wails, arm64, purego profile)

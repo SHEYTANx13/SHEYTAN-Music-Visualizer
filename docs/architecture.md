@@ -97,10 +97,17 @@ real-time preview canvas is owned by the native render stack.
 - Exactly ONE Wails top-level window (`main`); the workspace
   destinations are in-page tabs rendered from the canonical
   `DestinationCatalog` (`/api/destinations`), including honest empty
-  states for unavailable destinations. Eleven of the twelve
-  destinations are live surfaces; the Worlds tab (run 46168717789)
-  serves the real per-track multi-scene world plan (`/api/worlds`,
-  internal/mvplan) with honest no-track/pending/ready states. The
+  states for unavailable destinations. Every destination is a live
+  surface: the Worlds tab (run 46168717789) serves the real per-track
+  multi-scene world plan (`/api/worlds`, internal/mvplan) with honest
+  no-track/pending/ready states; user graphic assets live in
+  `internal/userassets` (`<data root>/user-assets`, imported through
+  the native dialog, served as metadata + validated-ID previews at
+  `/api/assets` and consumed by the CPU renderer's background overlay
+  through `visualizer.Config.BackgroundImageID`); on-demand process
+  performance (`/api/performance`, internal/perfmon) and the bounded
+  live log tail (`/api/diagnostics/log-tail`) are user-triggered
+  runtime surfaces. The
   retired-toolkit guard
   (`scripts/ci/check-no-fyne.sh`) keeps Fyne and go-gui out of the
   tree.

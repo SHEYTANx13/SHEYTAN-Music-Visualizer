@@ -23,6 +23,8 @@ import { loadMediaTools, wireMediaTools } from "./mediatools.js";
 import { loadNetwork, loadSystem } from "./system.js";
 import { dnaNeedsPolling, loadSongDNA } from "./songdna.js";
 import { loadWorlds, worldNeedsPolling } from "./worlds.js";
+import { loadAssets, wireAssets } from "./assets.js";
+import { refreshLogTail, wireRuntimeSurfaces } from "./runtime.js";
 import { exportNeedsPolling, loadExportStatus, wireExportControls } from "./exportpane.js";
 import { wireButtons, wireIntensityOptions, wireApplyPresetButtons } from "./commands.js";
 import { wireDragScroll } from "./drag.js";
@@ -50,6 +52,7 @@ export async function loadAll() {
             loadMediaTools(),
             loadSongDNA(),
             loadWorlds(),
+            loadAssets(),
             loadExportStatus(),
         ]);
         hideBootSkeletons();
@@ -112,7 +115,48 @@ export function boot() {
     wireApplyPresetButtons();
     wireExportControls();
     wireMediaTools();
+    wireAssets();
+    wireRuntimeSurfaces();
+    wireGlobalErrorSurface();
+    wirePollingRecovery();
     wireDragScroll();
     loadAll();
     startTransportPolling();
+    refreshLogTail().catch(() => { /* the runtime surface reports its own state */ });
+}
+
+/* Polling recovery (run 46188188887 stability): the previous tick
+ * stopped FOREVER once the API went unhealthy — one transient error
+ * (a slow export poll, a backend hiccup) permanently froze every live
+ * surface until a full reload. Recovery is bounded instead: while the
+ * API is unhealthy, a slower tick retries the full staged load; a
+ * success restores the fast loop. */
+let recovering = false;
+export function wirePollingRecovery() {
+    setInterval(async () => {
+        if (isAPIHealthy() || recovering) return;
+        recovering = true;
+        try {
+            await loadAll();
+        } catch {
+            // loadAll surfaces its own error state; try again next beat.
+        } finally {
+            recovering = false;
+        }
+    }, 15000);
+}
+
+/* Global error surface (run 46188188887 stability): an async error
+ * outside the managed loaders (a click handler, a late promise) must
+ * be visible, never swallowed. The handlers route to the same honest
+ * status strip the rest of the shell uses. */
+function wireGlobalErrorSurface() {
+    window.addEventListener("unhandledrejection", (ev) => {
+        const reason = ev && ev.reason && ev.reason.message ? ev.reason.message : String(ev && ev.reason || "unknown rejection");
+        setStatus(`unhandled rejection: ${reason}`);
+    });
+    window.addEventListener("error", (ev) => {
+        const msg = ev && ev.message ? ev.message : "unknown error";
+        setStatus(`script error: ${msg}`);
+    });
 }

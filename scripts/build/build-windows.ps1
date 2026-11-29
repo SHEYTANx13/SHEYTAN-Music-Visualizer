@@ -597,27 +597,70 @@ if ($exeOk) {
         }
         $selfInfo = ($selfRun.StdOut + $selfFileText | Where-Object { $_ -match 'version=' } | Select-Object -First 1)
         if ($null -eq $selfInfo) {
-            $selfInfo = ($selfFileText | Where-Object { $_ -match 'commit=' } | Select-Object -First 1)
+            $selfInfo = ($selfFileText | Where-Object { $_ -match 'version=' } | Select-Object -First 1)
         }
         Write-Output "self-check metadata observed: $selfInfo"
+
+        # RUN 46188188887 repair: verify the injected metadata through the
+        # STABLE machine contract (--build-info-json, typed decode) instead
+        # of scraping the human version line. The commit identifier is
+        # deliberately absent from the human surface (run 46168717789
+        # product decision: the commit is internal build metadata, not
+        # product identity), so the old human-text checks
+        # ("*commit <sha>,*" / "commit=<sha>") could never match again,
+        # and the date pattern "* built <date> by*" also broke because the
+        # commit-free format renders "(built <date> by" - no space before
+        # "built". buildinfo.Line() and --build-info-json draw from the
+        # same linker-injected source; the JSON snapshot is the
+        # authoritative verification surface (same precedence as
+        # observe_commit.py / Get-PackageCommitStatus.ps1), and the human
+        # line is checked only for the product identity it carries.
+        $jsonRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--build-info-json") -TimeoutSeconds 120
+        if ($jsonRun.Error -ne "") {
+            Write-Output "ERROR: --build-info-json process observation incomplete: $($jsonRun.Error)"
+            exit 1
+        }
+        Write-Output ("--build-info-json exit code observed: {0}" -f $jsonRun.ExitCode)
+        if ($jsonRun.ExitCode -ne 0) {
+            Write-Output "ERROR: --build-info-json exited with $($jsonRun.ExitCode)"
+            exit $jsonRun.ExitCode
+        }
+        $jsonLine = ($jsonRun.StdOut | Select-Object -First 1)
+        Write-Output "build-info-json observed: $jsonLine"
+        $snap = $null
+        try {
+            $snap = $jsonLine | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            Write-Output "ERROR: --build-info-json output is not one valid JSON object: $jsonLine"
+            exit 1
+        }
+        if ($null -eq $snap -or [string]::IsNullOrEmpty($snap.commit) -or [string]::IsNullOrEmpty($snap.version)) {
+            Write-Output "ERROR: --build-info-json snapshot is missing the required version/commit fields"
+            exit 1
+        }
 
         $failures_ = @()
         if ($ciMode) {
             Write-Output "metadata expected: version=$expectedVersion commit=$expectedCommit builtBy=$expectedBuiltBy date=$expectedDate (CI-injected)"
-            if ($verLine -notlike "*commit $expectedCommit,*") { $failures_ += "commit mismatch (want $expectedCommit)" }
-            if ($expectedVersion -ne "" -and -not $verLine.StartsWith("SHEYTAN Music Visualizer $expectedVersion ")) {
+            if ($snap.commit -cne $expectedCommit) { $failures_ += "commit mismatch (want $expectedCommit, JSON observed '$($snap.commit)')" }
+            if ($expectedVersion -ne "" -and $snap.version -cne $expectedVersion) { $failures_ += "version mismatch (want $expectedVersion, JSON observed '$($snap.version)')" }
+            if ($expectedBuiltBy -ne "" -and $snap.built_by -cne $expectedBuiltBy) { $failures_ += "builder mismatch (want $expectedBuiltBy, JSON observed '$($snap.built_by)')" }
+            if ($expectedDate -ne "" -and $snap.date -cne $expectedDate) { $failures_ += "build date mismatch (want $expectedDate, JSON observed '$($snap.date)')" }
+            if (-not $verLine.StartsWith("SHEYTAN Music Visualizer $expectedVersion ")) {
                 $failures_ += "version mismatch (want $expectedVersion)"
             }
-            if ($expectedBuiltBy -ne "" -and $verLine -notlike "* by $expectedBuiltBy,*") { $failures_ += "builder mismatch (want $expectedBuiltBy)" }
-            if ($expectedDate -ne "" -and $verLine -notlike "* built $expectedDate by*") { $failures_ += "build date mismatch (want $expectedDate)" }
-            if ($null -ne $selfInfo -and $selfInfo -notmatch ("commit=" + [regex]::Escape($expectedCommit) + "\b")) {
-                $failures_ += "self-check commit mismatch (want $expectedCommit)"
+            if ($expectedDate -ne "" -and $verLine -notlike "*built $expectedDate by*") { $failures_ += "build date rendering mismatch (human line lacks 'built $expectedDate by')" }
+            if ($null -ne $selfInfo -and $selfInfo -notmatch ("version=" + [regex]::Escape($expectedVersion) + "\b")) {
+                $failures_ += "self-check version mismatch (want $expectedVersion)"
             }
         }
         else {
             Write-Output "metadata expected: local/dev defaults (no SHEYTAN_BUILD_* env supplied)"
-            if ($verLine -notmatch 'commit unknown,') { $failures_ += "local build must truthfully report 'commit unknown'" }
-            if ($verLine -notmatch ' by local,') { $failures_ += "local build must truthfully report 'by local'" }
+            if ($snap.commit -cne "unknown") { $failures_ += "local build must truthfully report commit 'unknown' (JSON observed '$($snap.commit)')" }
+            if ($snap.date -cne "unknown") { $failures_ += "local build must truthfully report date 'unknown'" }
+            if ($snap.built_by -cne "local") { $failures_ += "local build must truthfully report builtBy 'local'" }
+            if ($verLine -notmatch 'built unknown by local') { $failures_ += "local build must truthfully report 'built unknown by local'" }
         }
         if ($verLine -match 'built unknown by local' -and $ciMode) {
             $failures_ += "CI metadata did not reach the binary (all defaults present)"
@@ -1083,9 +1126,36 @@ if ($exeOk) {
         $verLine = ($verRun.StdOut | Select-Object -First 1)
         Write-Output "extracted EXE version line: $verLine"
         if ($env:SHEYTAN_BUILD_COMMIT -and -not [string]::IsNullOrWhiteSpace($env:SHEYTAN_BUILD_COMMIT)) {
+            # RUN 46188188887 repair: commit identity is verified through
+            # the machine-readable JSON contract of the EXTRACTED binary,
+            # not the human version line (the commit is deliberately
+            # absent there since run 46168717789).
             $want = $env:SHEYTAN_BUILD_COMMIT.Trim()
-            if ($verLine -notlike "*commit $want,*") {
-                Write-Output "ERROR: extracted EXE commit mismatch (want $want)"
+            $xjsonRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--build-info-json") -TimeoutSeconds 120
+            if ($xjsonRun.Error -ne "") {
+                Write-Output "ERROR: extracted EXE --build-info-json observation incomplete: $($xjsonRun.Error)"
+                & $cleanup; exit 1
+            }
+            if ($xjsonRun.ExitCode -ne 0) {
+                Write-Output "ERROR: extracted EXE --build-info-json exited with $($xjsonRun.ExitCode)"
+                & $cleanup; exit $xjsonRun.ExitCode
+            }
+            $xjsonLine = ($xjsonRun.StdOut | Select-Object -First 1)
+            Write-Output "extracted EXE build-info-json observed: $xjsonLine"
+            $xsnap = $null
+            try {
+                $xsnap = $xjsonLine | ConvertFrom-Json -ErrorAction Stop
+            }
+            catch {
+                Write-Output "ERROR: extracted EXE --build-info-json output is not one valid JSON object: $xjsonLine"
+                & $cleanup; exit 1
+            }
+            if ($null -eq $xsnap -or [string]::IsNullOrEmpty($xsnap.commit)) {
+                Write-Output "ERROR: extracted EXE --build-info-json snapshot is missing the commit field"
+                & $cleanup; exit 1
+            }
+            if ($xsnap.commit -cne $want) {
+                Write-Output "ERROR: extracted EXE commit mismatch (want $want, JSON observed '$($xsnap.commit))')"
                 & $cleanup; exit 1
             }
         }

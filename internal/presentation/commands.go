@@ -47,9 +47,15 @@ const (
 	CmdHelpOpen            CommandID = "help.open"
 	CmdLogsReveal          CommandID = "logs.reveal"
 	CmdDiagnosticsExport   CommandID = "diagnostics.export"
-	CmdCopyToClipboard     CommandID = "clipboard.copy"
-	CmdQuit                CommandID = "app.quit"
-	CmdAbout               CommandID = "app.about"
+
+	// User assets + on-demand performance (run 46188188887).
+	CmdAssetImport          CommandID = "assets.import"
+	CmdAssetDelete          CommandID = "assets.delete"
+	CmdAssetBackgroundSet   CommandID = "assets.background.set"
+	CmdAssetBackgroundClear CommandID = "assets.background.clear"
+	CmdCopyToClipboard      CommandID = "clipboard.copy"
+	CmdQuit                 CommandID = "app.quit"
+	CmdAbout                CommandID = "app.about"
 )
 
 // Shortcut is a desktop keyboard binding for one command. Platforms
@@ -87,7 +93,8 @@ func ValidateCommand(id CommandID) error {
 		CmdNavigate, CmdTabsReorder, CmdTabsReset, CmdSplitOrientation,
 		CmdPanelCollapse, CmdPanelRestore, CmdLayoutReset,
 		CmdMediaToolsInstall, CmdMediaToolsOpen, CmdAnalyzePath,
-		CmdHelpOpen, CmdLogsReveal, CmdDiagnosticsExport, CmdCopyToClipboard, CmdQuit, CmdAbout:
+		CmdHelpOpen, CmdLogsReveal, CmdDiagnosticsExport, CmdCopyToClipboard, CmdQuit, CmdAbout,
+		CmdAssetImport, CmdAssetDelete, CmdAssetBackgroundSet, CmdAssetBackgroundClear:
 		return nil
 	}
 	return fmt.Errorf("presentation: unknown command %q", id)

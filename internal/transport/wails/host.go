@@ -38,6 +38,12 @@ type hostDialogs interface {
 	// OpenSubtitlePath shows the native open-file dialog for a subtitle
 	// attachment (export burn-in). Returns "" when the user cancelled.
 	OpenSubtitlePath() (string, error)
+
+	// OpenImageAssetPath shows the native open-file dialog for a user
+	// graphic asset import (run 46188188887: PNG/JPEG/GIF/WebP). The
+	// path is consumed inside Go (internal/userassets) and never
+	// crosses into the web layer. Returns "" when the user cancelled.
+	OpenImageAssetPath() (string, error)
 }
 
 // HostDialogsFuncs adapts two functions to hostDialogs. app.go builds
@@ -47,6 +53,7 @@ type HostDialogsFuncs struct {
 	SaveExport   func(defaultName string) (string, error)
 	SaveBundle   func(defaultName string) (string, error)
 	OpenSubtitle func() (string, error)
+	OpenImage    func() (string, error)
 }
 
 // OpenAudioPath implements hostDialogs.
@@ -79,6 +86,14 @@ func (f HostDialogsFuncs) OpenSubtitlePath() (string, error) {
 		return "", errDialogsUnavailable
 	}
 	return f.OpenSubtitle()
+}
+
+// OpenImageAssetPath implements hostDialogs.
+func (f HostDialogsFuncs) OpenImageAssetPath() (string, error) {
+	if f.OpenImage == nil {
+		return "", errDialogsUnavailable
+	}
+	return f.OpenImage()
 }
 
 // errDialogsUnavailable is the typed reason used when the capability

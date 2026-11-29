@@ -1,5 +1,79 @@
 # Changelog
 
+## Run 46188188887 repair + feature run — Windows/metadata gate repair, macOS loud-death contract, user graphic assets, on-demand performance, live log tail, touch-first UX (2026-11-29)
+
+- **Windows lane RED (build metadata verification FAILED) — ROOT CAUSE
+  FIXED**: run 46168717789's commit-free product identity change
+  (`buildinfo.Line()` no longer carries the commit; the self-check line
+  dropped `commit=`) broke four text-scraping checks in
+  build-windows.ps1: `*commit <sha>,*` on the version line, the
+  `* built <date> by*` date pattern (the commit-free format renders
+  "(built <date> by" — no space before "built"), the self-check
+  `commit=<sha>` scrape, and the extracted-package commit scrape. All
+  four now verify through the STABLE machine contract
+  (`--build-info-json`, typed decode — the same precedence
+  observe_commit.py / Get-PackageCommitStatus.ps1 already use); the
+  human line keeps its product-identity checks (version prefix, date
+  rendering with the corrected pattern, local/dev truth through JSON).
+  The commit stays OFF the human surface (the user's product decision).
+- **macOS lane RED with ZERO evidence AGAIN — the remaining silent
+  class eliminated**: run 46188188887's macOS step died exit 1 with no
+  scannable record even under the ERR trap (the collector reads the
+  COMPLETE raw job log, so the absence is real). The uncovered class:
+  fatal shell expansion errors (`set -u`) exit WITHOUT firing the ERR
+  trap, and any exit path reached before the old trap was armed was
+  equally invisible. New `scripts/ci/loud-death.sh` is sourced FIRST by
+  build-macos.sh (before capture.sh, before cd): it installs BOTH the
+  ERR trap (unguarded failures get a scannable record and continue) and
+  an EXIT safety net (any non-zero exit with NO prior loud record gets
+  one). Mechanics fixture-proven on every host by
+  `scripts/ci/tests/test-loud-death.sh` (5 cases: unbound-variable
+  death, unguarded failure, pre-gate exit, no duplicate on explained
+  failures, clean exit) and wired into the macOS job as its own step.
+  The build STEP's outer shell carries its own EXIT trap too (run
+  46188188887's step 7 died at 96 s inside the go-test window — an
+  outer-shell death such as fork/ENOMEM under compile pressure bypasses
+  the script's traps entirely; the outer record makes even that class
+  scannable). SIGKILL of the whole process tree remains the documented
+  untrappable class.
+- **User graphic assets (your own assets in your music videos)**: new
+  `internal/userassets` store under `<DataRoot>/user-assets` — import
+  through the native dialog (PNG/JPEG/GIF/WebP, ≤12 MiB, ≤8192px per
+  axis, full decode before landing, atomic write, content-addressed
+  dedup), list/delete/use via the facade (`/api/assets`, raw preview
+  bytes for a validated ID only, `assets.import/delete/background.set/
+  background.clear` commands). `visualizer.Config.BackgroundImageID`
+  (clamped against the ID grammar) drives a new CPU-renderer overlay
+  (internal/render/userbg.go): cover-scaled, cached per (id,size),
+  deterministic alpha-over with a subtle measured-bass pulse — preview
+  and export composite the identical image. The web layer never sees a
+  path; deletion clears the config reference.
+- **On-demand performance surface**: new `internal/perfmon` —
+  user-triggered samples ONLY (no background sampler): real process
+  CPU-percentage DELTA over the wall window since the previous sample
+  (first sample honestly reports the baseline), uptime from the TRUE
+  process-start anchor (perf.ProcessStart), runtime.MemStats heap
+  numbers, goroutine/OS-thread counts, GC pause averages; CPU time
+  from /proc/self/stat (Linux), getrusage (Unix), GetProcessTimes
+  (Windows). Served at `/api/performance` + a Diagnostics-pane card.
+- **Live log tail (proof that log collection runs)**:
+  `/api/diagnostics/log-tail` reads the LIVE app log with hard bounds
+  (16 KiB window, 120 lines, control bytes sanitized) with honest
+  empty/unavailable states; the Diagnostics pane shows it on demand.
+- **Touch-first UX + stability**: every button now meets the 44px
+  minimum touch-target baseline (was 32px); safe-area insets respected
+  (viewport-fit=cover + env() padding on workspace/status strip); the
+  2s polling loop RECOVERS (bounded 15s retry of the staged load) after
+  any transient API error instead of freezing forever; a global
+  unhandledrejection/error surface routes unexpected failures to the
+  honest status strip; new Library "Your assets" card and Diagnostics
+  performance/log cards follow the card/kv/token conventions with
+  compact breakpoints and reduced-motion guards.
+- **Upstream research (cycle 4)**: pinned Wails v3.1.0 is on the
+  released v3 line (desktop stable, mobile experimental — unchanged);
+  go1.27.4 is the current security release; golang.org/x/image v0.48
+  provides the WebP decoder already in use. No dependency changes.
+
 ## Run 46168717789 repair + feature run — macOS lane loud-death fix, app log catcher, Worlds tab, editing tools, smart media-tool search/download, commit-free product identity (2026-11-28)
 
 - **build-macos lane RED with ZERO gate evidence (step 7 conclusion

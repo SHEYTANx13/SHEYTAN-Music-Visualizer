@@ -29,6 +29,10 @@ type CPURenderer struct {
 	// hot-path repair: three opentype.NewFace+Close pairs per frame at
 	// preview rate). Same single-goroutine ownership as powScratch.
 	faces faceCache
+	// bgCache holds the frame-sized user background image (one decode +
+	// cover-scale per (asset id, width, height); userbg.go). Same
+	// single-goroutine ownership as powScratch and faces.
+	bgCache *bgImageCache
 }
 
 // NewCPURenderer creates the CPU renderer (always available).
@@ -47,7 +51,7 @@ func NewCPURenderer() *CPURenderer {
 func (r *CPURenderer) Info() BackendInfo { return r.info }
 
 // Close releases buffers.
-func (r *CPURenderer) Close() { r.buf = nil; r.powScratch = nil; r.faces.close() }
+func (r *CPURenderer) Close() { r.buf = nil; r.powScratch = nil; r.faces.close(); r.bgCache = nil }
 
 // RenderFrame renders one frame. The output buffer is reused between
 // calls — callers must copy if they retain the image.
@@ -111,6 +115,10 @@ func (r *CPURenderer) RenderFrame(in visualizer.FrameInput) (*image.RGBA, error)
 
 	c := newCanvasWith(r.buf, &r.powScratch)
 	c.background(in, pal)
+	// User background image (run 46188188887): drawn behind the reactive
+	// layers, over the base fill — preview and export share the frame
+	// pipeline, so both surfaces composite the identical image.
+	r.drawUserBackground(c, in)
 	// Layered composition: the optional dimmed background layer is
 	// drawn first, then the primary mode composites over it
 	// (additive canvas blending). Same draw functions, dimmed

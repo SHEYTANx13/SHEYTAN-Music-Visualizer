@@ -1,0 +1,107 @@
+/*
+ * assets.css — the user-assets card of the Library pane (run
+ * 46188188887). Follows the shared tokens (var(--…)) and the pane
+ * card conventions; touch targets stay at the product's 44px baseline;
+ * the list collapses to a single column in the compact presentation.
+ */
+
+.asset-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-2, 10px);
+}
+
+.asset-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2, 10px);
+    padding: var(--space-2, 10px);
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+    border-radius: var(--radius, 10px);
+    background: var(--surface, rgba(255, 255, 255, 0.04));
+    flex-wrap: wrap;
+}
+
+.asset-thumb {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: var(--radius-sm, 8px);
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+    background:
+        repeating-conic-gradient(rgba(255, 255, 255, 0.06) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+    flex: none;
+}
+
+.asset-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 180px;
+}
+
+.asset-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.asset-dims {
+    color: var(--text-dim, rgba(242, 238, 238, 0.66));
+    font-size: 0.85em;
+}
+
+.asset-actions {
+    display: flex;
+    gap: var(--space-2, 10px);
+    flex-wrap: wrap;
+}
+
+.assets-actions {
+    display: flex;
+    gap: var(--space-2, 10px);
+    flex-wrap: wrap;
+    margin-block: var(--space-2, 10px);
+}
+
+/* Small action buttons keep the 44px touch baseline via min-height. */
+.btn-small {
+    min-height: 44px;
+    padding: 8px 14px;
+}
+
+.btn-danger {
+    border-color: rgba(220, 64, 64, 0.55);
+}
+
+.btn-danger:focus-visible {
+    outline: 2px solid rgba(220, 64, 64, 0.85);
+    outline-offset: 2px;
+}
+
+/* Compact presentation: single column, full-width actions. */
+@media (max-width: 599px) {
+    .asset-item {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .asset-thumb {
+        width: 100%;
+        height: 120px;
+    }
+    .asset-actions .btn-small,
+    .asset-actions .btn {
+        flex: 1 1 100%;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .asset-item {
+        transition: border-color 120ms ease;
+    }
+    .asset-item:hover {
+        border-color: var(--accent, #dc3c3c);
+    }
+}

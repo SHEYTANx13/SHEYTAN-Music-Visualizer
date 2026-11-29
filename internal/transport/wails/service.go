@@ -28,9 +28,11 @@ import (
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/export"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/mediatools"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/perfmon"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/presentation"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/render"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/studio"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/userassets"
 )
 
 // Facade tuning constants. The seek delta and volume ranges are shell
@@ -124,6 +126,10 @@ var dispatchedCommands = []presentation.CommandID{
 	presentation.CmdExportSubtitle,
 	presentation.CmdExportSubtitleClear,
 	presentation.CmdDiagnosticsExport,
+	presentation.CmdAssetImport,
+	presentation.CmdAssetDelete,
+	presentation.CmdAssetBackgroundSet,
+	presentation.CmdAssetBackgroundClear,
 	presentation.CmdQuit,
 }
 
@@ -202,6 +208,17 @@ type SheytanService struct {
 	// diagnostics.export command bundles its file. nil = headless/test
 	// context (honest resolution-based states, no invented log).
 	rtLog *logging.Log
+
+	// assets owns the user-imported graphic assets (run 46188188887):
+	// the store lives under the resolved data root; construction is
+	// lazy through assetsStore (nil never escapes).
+	assetsOnce sync.Once
+	assets     *userassets.Store
+
+	// perf owns the on-demand runtime performance monitor (run
+	// 46188188887): sampled ONLY when the user asks, never polled.
+	perfOnce sync.Once
+	perfMon  *perfmon.Monitor
 }
 
 // NewService builds the facade over the given studio. A nil studio is
@@ -588,6 +605,8 @@ type commandArgs struct {
 	TrimStart    *float64 `json:"trimStart"`
 	TrimDuration *float64 `json:"trimDuration"`
 	Preview      *float64 `json:"preview"`
+	// ID is the user-asset ID for the asset commands (run 46188188887).
+	ID string `json:"id"`
 }
 
 // parseCommandArgs decodes the JSON argument object. An empty payload
@@ -724,6 +743,14 @@ func (s *SheytanService) RunCommand(id string, argsJSON string) error {
 		return nil
 	case presentation.CmdDiagnosticsExport:
 		return s.runDiagnosticsExport(cmd)
+	case presentation.CmdAssetImport:
+		return s.runAssetImport(cmd)
+	case presentation.CmdAssetDelete:
+		return s.runAssetDelete(cmd, args.ID)
+	case presentation.CmdAssetBackgroundSet:
+		return s.runAssetBackgroundSet(cmd, args.ID)
+	case presentation.CmdAssetBackgroundClear:
+		return s.runAssetBackgroundClear()
 	case presentation.CmdQuit:
 		s.mu.Lock()
 		quit := s.quit
@@ -902,6 +929,28 @@ func NewAssetHandler(svc *SheytanService) http.Handler {
 	})
 	get("/api/export", func(w http.ResponseWriter, _ *http.Request) error {
 		writeJSON(w, http.StatusOK, svc.GetExportStatus())
+		return nil
+	})
+
+	// User assets (run 46188188887): real metadata of the user's own
+	// graphics; the raw bytes of ONE validated asset ID for previews.
+	get("/api/assets", func(w http.ResponseWriter, _ *http.Request) error {
+		writeJSON(w, http.StatusOK, svc.GetAssets())
+		return nil
+	})
+	api.HandleFunc("GET /api/assets/raw", func(w http.ResponseWriter, r *http.Request) {
+		svc.serveAssetRaw(w, r)
+	})
+
+	// On-demand performance + bounded live-log tail (run 46188188887):
+	// both are USER-TRIGGERED reads of real process/app state; neither
+	// is polled by the shell and neither runs any sampler.
+	get("/api/performance", func(w http.ResponseWriter, _ *http.Request) error {
+		writeJSON(w, http.StatusOK, svc.SamplePerformance())
+		return nil
+	})
+	get("/api/diagnostics/log-tail", func(w http.ResponseWriter, _ *http.Request) error {
+		writeJSON(w, http.StatusOK, svc.GetLogTail())
 		return nil
 	})
 

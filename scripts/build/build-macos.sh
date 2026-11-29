@@ -32,10 +32,23 @@
 # the bash-3.2-safe forms build-linux.sh already proved hosted).
 set -Eeuo pipefail
 
+# RUN 46188188887 loud-death evidence contract, sourced FIRST — before
+# capture.sh, before cd, before anything at all can fail. Run
+# 46188188887 proved the ERR-trap-only design still leaves a zero-
+# evidence death class: fatal shell expansion errors (set -u) exit
+# WITHOUT firing the ERR trap, and any exit path reached before the old
+# trap was armed is equally invisible. loud-death.sh installs BOTH the
+# ERR trap (unguarded command failures get a scannable record and
+# continue) and an EXIT safety net (any non-zero exit with no prior
+# loud record gets one). Mechanics are fixture-proven on every host by
+# scripts/ci/tests/test-loud-death.sh (no macOS required).
+. scripts/ci/loud-death.sh
+
 # Load the canonical capture helpers (ci_capture, ci_sanitize).
 . scripts/ci/capture.sh
 
 JOB="build-macos"
+SHEYTAN_LOUD_JOB="$JOB"
 cd "$GITHUB_WORKSPACE" || exit 1
 export CI_LOG_FILE="$PWD/ci-logs/phase2-build.log"
 mkdir -p ci-logs
@@ -51,17 +64,19 @@ note() { printf '%s\n' "$*" | tee -a "$CI_LOG_FILE"; }
 # record when the failing tool output matched no diagnostic pattern.
 fail_gate() {
   FAILED_GATES="$FAILED_GATES $1"
+  # The gate's own record explains this failure; incrementing the
+  # loud-death counter keeps the EXIT safety net from adding a
+  # duplicate record when the script exits after explained failures.
+  SHEYTAN_LOUD_ERRORS=$((SHEYTAN_LOUD_ERRORS + 1))
   printf 'ERROR: gate %s FAILED (see the captured output above in this step; the gate result JSON in ci-logs/gate-results carries the exit code and timing)\n' "$1" | tee -a "$CI_LOG_FILE" >&2
 }
 skip_gate() { SKIPPED_GATES="$SKIPPED_GATES $1"; printf 'SKIPPED: gate %s (%s)\n' "$1" "$2" >>"$CI_LOG_FILE"; }
 blocked_gate() { SKIPPED_GATES="$SKIPPED_GATES $1"; printf 'BLOCKED: gate %s (%s)\n' "$1" "$2" >>"$CI_LOG_FILE"; }
 
-# RUN 46168717789 loud-death trap: any UNGUARDED failure under
-# `set -Eeuo pipefail` emits a scannable ERROR record before the
-# script exits, naming the exact failing command and line. Guarded
-# gates (ci_capture ... || fail_gate) never trigger it — their
-# evidence contract owns the record.
-trap 'rc=$?; if [ "$rc" -ne 0 ]; then printf "ERROR: unguarded failure in %s at line %s (command: %s; exit %s) — this line is the loud-death record for an otherwise silent exit class\n" "$JOB" "${BASH_LINENO[0]:-unknown}" "${BASH_COMMAND:-unknown}" "$rc" | tee -a "$CI_LOG_FILE" >&2; fi' ERR
+# (The ERR/EXIT loud-death traps are installed by scripts/ci/loud-death.sh
+# at the top of this script — the run-46168717789 inline ERR trap was
+# replaced by the sourced contract so the traps exist BEFORE capture.sh
+# sourcing and cover the fatal-expansion exit class via the EXIT net.)
 
 # RUN 45532045379 repair (canonical Go profile): every Go gate below
 # pins the repository-canonical link profile documented in

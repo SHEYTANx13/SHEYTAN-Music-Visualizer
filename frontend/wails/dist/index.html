@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="dark">
     <title>SHEYTAN Music Visualizer — BETA (Web Shell)</title>
     <!-- One stylesheet per element (repair/run-46033044814): the cascade
@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="css/controls.css">
     <link rel="stylesheet" href="css/dna.css">
     <link rel="stylesheet" href="css/worlds.css">
+    <link rel="stylesheet" href="css/assets.css">
     <link rel="stylesheet" href="css/export.css">
     <link rel="stylesheet" href="css/statusbar.css">
     <link rel="stylesheet" href="css/responsive.css">
@@ -158,6 +159,17 @@
                 dialog; the chosen path is consumed inside the Go core and is
                 never exposed to the web layer.
             </p>
+            <div class="card">
+                <h3>Your assets</h3>
+                <p class="note">Import your own graphics (PNG, JPEG, GIF, WebP) and use one as the visualizer's background image — it renders behind the reactive layers in the live preview and in the exported music video. The file is chosen through the native dialog; the app stores a validated copy and only ever works with the asset ID.</p>
+                <div class="assets-actions">
+                    <button type="button" id="cmd-asset-import" class="btn btn-primary">Add asset&hellip;</button>
+                    <button type="button" id="cmd-asset-clear-bg" class="btn">Clear background image</button>
+                </div>
+                <p class="note" id="assets-bg-note" role="status" aria-live="polite"></p>
+                <ul id="asset-list" class="asset-list"></ul>
+                <p class="note" id="assets-note"></p>
+            </div>
         </section>
 
         <section id="pane-songdna" class="pane" data-dest="songdna" hidden>
@@ -372,6 +384,24 @@
             <div class="card">
                 <h3>Snapshot</h3>
                 <pre id="diagnostics-json" class="json-view"></pre>
+            </div>
+            <div class="card">
+                <h3>Live performance (on demand)</h3>
+                <p class="note">Real numbers from this process, sampled only when you ask: CPU usage over the window since the previous sample, the Go heap footprint, goroutines and GC pauses. The first sample is the honest baseline; sample again for the real delta.</p>
+                <div class="probe-row">
+                    <button type="button" id="cmd-perf-sample" class="btn btn-primary">Sample performance now</button>
+                    <span id="perf-state" class="status-chip" role="status" aria-live="polite">not sampled yet</span>
+                </div>
+                <dl id="perf-kv" class="kv"></dl>
+            </div>
+            <div class="card">
+                <h3>Running log (live tail)</h3>
+                <p class="note">The last lines of the app log file, read live from disk with hard bounds &mdash; proof that the app really collects logs while it runs. Nothing here is polled; the view updates when you ask.</p>
+                <div class="probe-row">
+                    <button type="button" id="cmd-logtail" class="btn">Refresh log tail</button>
+                    <span id="logtail-state" class="status-chip" role="status" aria-live="polite">not read yet</span>
+                </div>
+                <pre id="logtail-view" class="json-view" aria-label="Application log tail"></pre>
             </div>
             <div class="card">
                 <h3>Log bundle</h3>

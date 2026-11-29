@@ -12,10 +12,12 @@ package wails
 
 import (
 	"fmt"
+	"image"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/appicon"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/brand"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/render"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/studio"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -69,6 +71,19 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 	// web layer. A user cancel arrives as ("", nil) and is reported as
 	// no-change, never as a fake error. Audio filters mirror the real
 	// import surface (WAV/MP3/FLAC/Ogg containers, see internal/audio).
+	// User background image lookup (run 46188188887): the CPU renderer
+	// resolves the configured asset ID through the SAME store the
+	// facade serves. Bound once per process; nil-safe in headless
+	// contexts because the store resolves on first use.
+	assetsStore := svc.assetsStore()
+	render.BackgroundImageLookup = func(id string) (image.Image, bool) {
+		img, err := assetsStore.Open(id)
+		if err != nil {
+			return nil, false
+		}
+		return img, true
+	}
+
 	svc.setDialogs(HostDialogsFuncs{
 		OpenAudio: func() (string, error) {
 			a := application.Get()
@@ -122,6 +137,23 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 				SetFilename(defaultName).
 				CanCreateDirectories(true).
 				AddFilter("ZIP archive", "*.zip").
+				PromptForSingleSelection()
+		},
+		OpenImage: func() (string, error) {
+			a := application.Get()
+			if a == nil {
+				return "", fmt.Errorf("application is not running")
+			}
+			// The store validates the extension again; the dialog only
+			// narrows the picker's default view.
+			return a.Dialog.OpenFile().
+				SetTitle("Add your own graphic asset (PNG / JPEG / GIF / WebP)").
+				CanChooseFiles(true).
+				AddFilter("Image files", "*.png;*.jpg;*.jpeg;*.gif;*.webp").
+				AddFilter("PNG", "*.png").
+				AddFilter("JPEG", "*.jpg;*.jpeg").
+				AddFilter("GIF", "*.gif").
+				AddFilter("WebP", "*.webp").
 				PromptForSingleSelection()
 		},
 	})

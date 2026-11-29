@@ -38,3 +38,18 @@
         padding: 24px;
     }
 }
+
+/* Safe areas (run 46188188887): on notched/rounded devices and under
+   system navigation gestures the workspace and status strip respect
+   the OS insets (env() with 0 fallback on desktop WebViews). */
+.workspace {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--space-6, 24px));
+}
+
+.statusstrip {
+    padding-left: calc(12px + env(safe-area-inset-left, 0px));
+    padding-right: calc(12px + env(safe-area-inset-right, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}

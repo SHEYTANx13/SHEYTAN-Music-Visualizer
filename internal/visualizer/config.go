@@ -8,6 +8,8 @@
 // derives from media time and deterministic state.
 package visualizer
 
+import "github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/userassets"
+
 // Mode identifies a visualizer mode.
 type Mode string
 
@@ -130,6 +132,14 @@ type Config struct {
 	BackgroundLayer     Mode    `json:"backgroundLayer"`
 	BackgroundIntensity float64 `json:"backgroundIntensity"` // 0..0.6 when a layer is set
 
+	// BackgroundImageID is the user-asset ID (internal/userassets) of a
+	// user-imported graphic drawn dimmed BEHIND the reactive modes by
+	// the CPU renderer (run 46188188887 task: users add their own
+	// graphic assets to their music videos). Empty = none. The ID is
+	// validated by Clamp; preview and export share the field through
+	// the same Config, so both surfaces render the same image.
+	BackgroundImageID string `json:"backgroundImageId"`
+
 	ShowTitle     bool   `json:"showTitle"`
 	TitleText     string `json:"titleText"`
 	SubtitleText  string `json:"subtitleText"`
@@ -185,6 +195,13 @@ func (c *Config) Clamp() {
 		c.BackgroundIntensity = 0
 	} else {
 		c.BackgroundIntensity = clampRange(c.BackgroundIntensity, 0, MaxBackgroundIntensity, 0.35)
+	}
+	// User background image: only a well-formed asset ID survives
+	// (see internal/userassets.ValidID). Anything else is cleared so
+	// a hand-edited project file can never smuggle a path or an
+	// oversized string into the renderer.
+	if !userassets.ValidID(c.BackgroundImageID) {
+		c.BackgroundImageID = ""
 	}
 }
 

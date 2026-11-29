@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Status: current as of run 43541087097 (2026-11-14). This is the canonical
+Status: current as of run 46188188887 (2026-11-29). This is the canonical
 user-facing diagnostics + troubleshooting document (the former separate
 `docs/diagnostics.md` was merged here — one subject, one document).
 
@@ -15,6 +15,42 @@ reports, build metadata, data-layout facts) through a native save
 dialog and attach it to a bug report. If the log writer is a stderr
 fallback, Diagnostics says so explicitly (the data-layout reason is the
 place to look).
+
+## Checking that the app really collects logs while running
+
+Diagnostics proves the log writer's existence (the `log-writer` self
+check) AND its content: the **Running log (live tail)** card reads the
+last lines of the live `app.log` directly (bounded: a 16 KiB window,
+120 lines, control bytes sanitized). Press **Refresh log tail** — a
+`live` state means real lines came from the real file while the app
+runs. `unavailable` names the exact reason (stderr fallback = the log
+directory could not be opened; check the data-layout self check). The
+tail is read only when you ask; nothing polls it.
+
+## Performance on this machine (on demand)
+
+Diagnostics → **Live performance** samples THIS process only when you
+press the button: CPU usage as a real delta since the previous sample
+(the first sample says it is the baseline — sample again for the
+percentage), uptime from the true process-start anchor, Go heap and
+runtime memory, goroutines, OS threads, GC pause averages. Machine
+facts that do not change (CPU model, total RAM, OS version) stay in
+Settings → System profile. Nothing here samples in the background.
+
+## Using your own graphics in your music videos
+
+Library → **Your assets** imports your own PNG/JPEG/GIF/WebP files
+(≤12 MiB, ≤8192px per axis) through the native dialog; the app stores
+a validated, content-addressed copy under `<data root>/user-assets`
+and works only with asset IDs afterwards. **Use as background** sets
+the visualizer's background image (it renders dimmed behind the
+reactive layers in the live preview AND the exported MP4 — the CPU
+renderer composites the identical image in both). Re-importing the
+same file never duplicates it; Delete removes the stored copy and
+clears the background reference if it was in use. Import failures say
+the exact reason (wrong format, too large, undecodable). Code-defined
+asset types (for example custom shader packs) are not part of this
+surface yet — the store accepts graphic files only.
 
 ## "Backend API unreachable: renderKV is not defined"
 

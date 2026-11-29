@@ -15,7 +15,11 @@ button {
     padding: 6px 14px;
     border-radius: var(--radius-md);
     cursor: pointer;
-    min-height: 32px;
+    /* Touch-first baseline (run 46188188887): every button meets the
+       product's 44px minimum touch-target size on pointer AND touch
+       inputs (the compact breakpoints below raise transport/tab
+       controls to 48px). Previously 32px — below the baseline. */
+    min-height: 44px;
     transition: background var(--motion-fast) var(--motion-easing-standard);
 }
 
