@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="css/controls.css">
     <link rel="stylesheet" href="css/dna.css">
     <link rel="stylesheet" href="css/worlds.css">
+    <link rel="stylesheet" href="css/mesh.css">
     <link rel="stylesheet" href="css/assets.css">
     <link rel="stylesheet" href="css/export.css">
     <link rel="stylesheet" href="css/canvas.css">
@@ -150,6 +151,42 @@
                     <p class="note" id="worlds-elements-note"></p>
                 </div>
                 <p class="note" id="worlds-note"></p>
+            </div>
+        </section>
+
+        <!-- Run 46404135604: the Mesh pane renders the REAL deterministic
+             mesh/geometry budget served by /api/meshplan (internal/meshplan,
+             grounded in the renderer's own constants). Every state is
+             honest — the plan itself states that the native renderers
+             draw primitives directly; nothing here invents a mesh. -->
+        <section id="pane-mesh" class="pane" data-dest="mesh" hidden>
+            <h2>Mesh</h2>
+            <p class="pane-desc" id="mesh-desc"></p>
+            <div class="empty-state" id="mesh-state" role="status"></div>
+            <div id="mesh-content" hidden>
+                <div class="card-grid">
+                    <div class="card">
+                        <h3>Primary mode <span class="mesh-topology" id="mesh-topology"></span></h3>
+                        <dl id="mesh-primary" class="kv"></dl>
+                    </div>
+                    <div class="card" id="mesh-background-card" hidden>
+                        <h3>Background layer <span class="mesh-topology" id="mesh-background-topology"></span></h3>
+                        <dl id="mesh-background" class="kv"></dl>
+                    </div>
+                    <div class="card">
+                        <h3>Totals</h3>
+                        <dl id="mesh-totals" class="kv"></dl>
+                    </div>
+                </div>
+                <div class="card">
+                    <h3>Resolution target</h3>
+                    <p class="note">The plan is computed for the export resolution selected in the Export pane — the same real dimensions an export job uses.</p>
+                    <dl id="mesh-target" class="kv"></dl>
+                </div>
+                <div class="card">
+                    <h3>What this is</h3>
+                    <ul id="mesh-notes" class="mesh-notes"></ul>
+                </div>
             </div>
         </section>
 

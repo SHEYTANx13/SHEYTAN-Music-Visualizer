@@ -1007,6 +1007,29 @@ jobs:
           trap 'rc=$?; if [ "$rc" -ne 0 ]; then printf "ERROR: build-macos outer shell exited rc=%s; if no loud-death/gate record appears above, the death happened in this outer shell before the script could record it\n" "$rc" | tee -a ci-logs/phase2-build.log >&2; fi' EXIT
           bash scripts/build/build-macos.sh
 
+      # RUN 46404135604 repair (gate-time evidence preservation): hosted,
+      # the build lane produced no scannable death record AND the verify
+      # step later found no candidate, no gate-time manifest and no gate
+      # result - the step's console segment was lost runner-side (the
+      # run-45678113841 log-loss class). Whatever happens to the
+      # workspace later, the candidate zip, its gate-time manifest, the
+      # lane progress journal and the package gate-result are captured
+      # into their OWN artifact HERE, immediately after the build step.
+      # warn (never error): an absent candidate is the verify step's
+      # named verdict, not this preservation step's job to fail twice.
+      - name: Preserve gate-time candidate evidence (capture while it exists)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-gate-time-evidence-attempt${{ github.run_attempt }}
+          path: |
+            dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip
+            ci-logs/macos-candidate-manifest.txt
+            ci-logs/macos-lane-progress.txt
+            ci-logs/gate-results/package-macos.result.json
+          if-no-files-found: warn
+          overwrite: true
+
       - name: Build Wails v3 web shell (app-wails, arm64, purego profile)
         run: |
           set -o pipefail
@@ -1155,6 +1178,8 @@ jobs:
             cat ci-logs/macos-candidate-manifest.txt 2>/dev/null || echo "ERROR: no gate-time candidate manifest exists (the package-macos gate never verified a zip)"
             echo "--- package-macos gate-result record (absence = gate never executed) ---"
             cat ci-logs/gate-results/package-macos.result.json 2>/dev/null || echo "ERROR: no package-macos gate-result record exists (absence is NOT PASS)"
+            echo "--- lane progress journal (last START without a DONE pins where the lane died) ---"
+            cat ci-logs/macos-lane-progress.txt 2>/dev/null || echo "ERROR: no lane progress journal exists (the build step never started its gates on this runner)"
             exit 1
           fi
           actual_bytes="$(wc -c < "$zip")"

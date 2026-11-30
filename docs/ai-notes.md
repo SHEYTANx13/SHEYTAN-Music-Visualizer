@@ -328,7 +328,7 @@ was reset, rebased or force-checked-out. No push/PR/tag/release was made.
 | Playback | github.com/ebitengine/oto/v3 v3.5.1 | as pinned |
 | WAV | github.com/go-audio/wav v1.1.0 | as pinned |
 | MP3 | github.com/llehouerou/go-mp3 v1.5.0 | as pinned |
-| FLAC | github.com/tphakala/go-flac v1.4.0 | latest tag (mission said "resolve at implementation time") |
+| FLAC | github.com/tphakala/go-flac v1.5.0 | latest tag (mission said "resolve at implementation time") |
 | Ogg/Vorbis | github.com/jfreymuth/oggvorbis v1.0.5 | as pinned |
 | GPU | github.com/gogpu/wgpu v0.34.7 | v0.34.5 exists but v0.34.7 is the current tag (mission allowed verifying the current release) |
 | FFmpeg | local 7.1.5 executable, never bundled | adapter only |

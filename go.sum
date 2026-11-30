@@ -34,8 +34,8 @@ github.com/llehouerou/go-mp3 v1.5.0 h1:wl35rz+bc1ZrqFFcrEzMIYoc4XFbJUj3FwsaUHLDT
 github.com/llehouerou/go-mp3 v1.5.0/go.mod h1:/Rl7E/VQpWTQDTJgr69iYVSkS1BZEh4X/ABV1XvIpHA=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/tphakala/go-flac v1.4.0 h1:P+ZFIohr67hYN3ayLQaGAlhroIRXJRSG9fFZIVo/wLU=
-github.com/tphakala/go-flac v1.4.0/go.mod h1:85Qszl3Z+lnrtXuVZIdF4KhjKef0W6YyJlhPsmBUhMM=
+github.com/tphakala/go-flac v1.5.0 h1:73CkUXiCtSaWb7PjeqaFWiJAdk70UCpFoZ6zvBB/bc4=
+github.com/tphakala/go-flac v1.5.0/go.mod h1:B9n3N4Q6yJOXSzVULIbcJC6ZyFYPMCF3x/ruNIZ4QQ0=
 github.com/tphakala/simd v1.16.0 h1:dHw1NIuN56pjKsbi3uYdXQMYaGgT7brYXkdn3tsWDKQ=
 github.com/tphakala/simd v1.16.0/go.mod h1:eO53GkWg40mRbr2tzs0Xb1IMZQ5U8cMR+Aa1RlXUinE=
 github.com/ulikunitz/xz v0.5.17 h1:flR0y/x1hgM8EGV1AW3Xll6T413G0glV8UfBwR617V4=

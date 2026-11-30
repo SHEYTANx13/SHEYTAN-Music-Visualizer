@@ -93,3 +93,22 @@ anywhere. The Settings pane renders the live measurement verbatim
 (`#screen-kv`): the readout is evidence, never a claim. There is no
 decorative motion on this layer; layout properties are never
 transitioned.
+
+## Mesh tab (mesh computing)
+
+The Mesh tab (run 46404135604) renders the deterministic
+mesh/geometry budget served by `/api/meshplan`
+(`internal/meshplan`): vertices, triangles, indices, topology and
+bytes for the ACTIVE visualizer mode (plus the optional dimmed
+background layer) at the user's real export resolution (the Export
+pane's selects are the plan's target). Every number is grounded in
+the renderer's own geometry constants (perceptual bin count, radial
+segments, particle cap, spectrogram history, tunnel rings, waveform
+window) and the integrity test pins those constants 1:1 against the
+renderer packages. The plan states its own boundary verbatim in the
+pane: the native renderers draw primitives directly, and the mesh
+budget is the scene-runtime contract the blueprint (UI-MV-01 §05)
+consumes — the surface never implies mesh hardware work that has not
+happened. The pane is layout-policy driven (`prefer-wide` profile,
+state-preserving like every other tab) and reuses the shared
+card/kv components with tokens-only styling (`css/mesh.css`).

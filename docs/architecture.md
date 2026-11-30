@@ -100,7 +100,12 @@ real-time preview canvas is owned by the native render stack.
   states for unavailable destinations. Every destination is a live
   surface: the Worlds tab (run 46168717789) serves the real per-track
   multi-scene world plan (`/api/worlds`, internal/mvplan) with honest
-  no-track/pending/ready states; user graphic assets live in
+  no-track/pending/ready states; the Mesh tab (run 46404135604) serves
+  the deterministic mesh/geometry budget of the active visualizer mode
+  at the user's export resolution (`/api/meshplan`, internal/meshplan)
+  — real numbers derived from the renderer's own geometry constants,
+  with the plan itself stating that the native renderers draw
+  primitives directly; user graphic assets live in
   `internal/userassets` (`<data root>/user-assets`, imported through
   the native dialog, served as metadata + validated-ID previews at
   `/api/assets` and consumed by the CPU renderer's background overlay

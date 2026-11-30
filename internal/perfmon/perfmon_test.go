@@ -9,14 +9,39 @@ import (
 // proven without any platform dependency: the first sample is the
 // honest baseline (nil percent + reason), the second sample reports the
 // real percentage over the elapsed window.
+//
+// Run 46404135604 repair: the wall clock is now INJECTED too. The
+// former real-clock form raced the hosted Windows monotonic tick — the
+// second sample could land inside the same coarse tick as the first,
+// and the read-bounded advance wait could not cross the boundary on a
+// runner where reads are cheap, so the honest "window too small" path
+// failed this test as a coin flip (run 46334120368 green, run
+// 46404135604 red, identical code). The delta MATH is pinned here with
+// two distinct deterministic instants; the coarse-tick MECHANISM of
+// waitRealWindow is pinned by TestMonitorDeltaCoarseClock; the bounded
+// real-sleep fallback is pinned by TestMonitorSleepFallback; the
+// frozen-clock honest boundary is pinned by TestMonitorFrozenClock.
 func TestMonitorDelta(t *testing.T) {
 	m := NewMonitor()
-	calls := 0
+	cpuCalls := 0
 	cpu := 0.0
 	m.nowCPUFn = func() (float64, string, bool) {
-		calls++
+		cpuCalls++
 		return cpu, "test-clock", true
 	}
+	// The base anchors at the real present so the TRUE process-start
+	// uptime assertion stays meaningful; the delta math depends only on
+	// the deterministic 500µs offset between the two injected reads.
+	t0 := time.Now()
+	wallCalls := 0
+	m.nowFn = func() time.Time {
+		wallCalls++
+		if wallCalls <= 1 {
+			return t0
+		}
+		return t0.Add(500 * time.Microsecond)
+	}
+	m.sleepFn = func(time.Duration) {} // deterministic: no real waits
 
 	s1 := m.Sample()
 	if s1.CPUPercent != nil {
@@ -35,17 +60,20 @@ func TestMonitorDelta(t *testing.T) {
 	cpu = 750 // 750 ms CPU consumed since process start
 	s2 := m.Sample()
 	if s2.CPUPercent == nil {
-		t.Fatalf("second sample must carry a real delta")
+		t.Fatalf("second sample must carry a real delta: %s", s2.CPUNote)
 	}
-	// 750ms CPU over the wall window between the two samples: the value
-	// must be positive and finite (the window here is microseconds, so
-	// the ratio itself is huge — that is physically consistent, the
-	// injected jump includes CPU accumulated since process start).
+	// 750ms CPU over the injected 500µs window: the value must be the
+	// exact measured ratio (positive, finite), and the recorded window
+	// must be the injected one — nothing estimated.
+	want := (750.0 - 0.0) / 1000.0 / (500.0 * 1e-6) * 100.0
 	if *s2.CPUPercent <= 0 || isInfOrNaN(*s2.CPUPercent) {
 		t.Fatalf("CPU delta not a positive finite number: %v", *s2.CPUPercent)
 	}
-	if s2.SampleEvery <= 0 {
-		t.Fatalf("delta sample must record its window")
+	if diff := *s2.CPUPercent - want; diff < -1e-6 || diff > 1e-6 {
+		t.Fatalf("CPU delta %v differs from the injected-window value %v", *s2.CPUPercent, want)
+	}
+	if s2.SampleEvery != 500*time.Microsecond.Seconds() {
+		t.Fatalf("delta sample must record its measured window, got %v", s2.SampleEvery)
 	}
 }
 
@@ -123,6 +151,9 @@ func TestMonitorDeltaCoarseClock(t *testing.T) {
 		}
 		return time.Unix(0, 0).Add(time.Duration(calls-3) * 500 * time.Microsecond)
 	}
+	// Stub clock: the advance must come from the READS alone (no real
+	// sleep) — this test pins the read-loop half of waitRealWindow.
+	m.sleepFn = func(time.Duration) {}
 
 	if s := m.Sample(); s.CPUPercent != nil {
 		t.Fatalf("first sample must be the baseline")
@@ -140,13 +171,14 @@ func TestMonitorDeltaCoarseClock(t *testing.T) {
 
 // TestMonitorFrozenClock proves the honest boundary of the advance
 // wait: a clock that NEVER advances (stub/frozen) must terminate
-// (bounded reads), report no fabricated delta, and carry the exact
-// too-small-window reason.
+// (bounded reads, no-op sleep — never a real wait), report no
+// fabricated delta, and carry the exact too-small-window reason.
 func TestMonitorFrozenClock(t *testing.T) {
 	m := NewMonitor()
 	frozen := time.Unix(0, 0)
 	m.nowCPUFn = func() (float64, string, bool) { return 0, "test-clock", true }
 	m.nowFn = func() time.Time { return frozen }
+	m.sleepFn = func(time.Duration) {}
 
 	if s := m.Sample(); s.CPUPercent != nil {
 		t.Fatalf("first sample must be the baseline")
@@ -157,6 +189,53 @@ func TestMonitorFrozenClock(t *testing.T) {
 	}
 	if s2.CPUNote == "" {
 		t.Fatalf("the honest too-small-window reason must be present")
+	}
+}
+
+// TestMonitorSleepFallback pins the run-46404135604 production repair:
+// when the read budget alone cannot cross a coarse tick (cheap reads on
+// a coarse-tick host — the exact hosted-Windows signature), the wait
+// falls back to a bounded REAL sleep between read rounds, and the clock
+// that advances across that sleep yields a REAL measured window. The
+// sleep hook is injected, so the proof is deterministic: the clock
+// advances exactly when the first sleep is recorded, and the recorded
+// window is the slept duration — never estimated.
+func TestMonitorSleepFallback(t *testing.T) {
+	m := NewMonitor()
+	m.nowCPUFn = func() (float64, string, bool) { return 0, "test-clock", true }
+	base := time.Unix(100, 0)
+	sleeps := 0
+	slept := time.Duration(0)
+	reads := 0
+	m.nowFn = func() time.Time {
+		reads++
+		return base.Add(slept)
+	}
+	m.sleepFn = func(d time.Duration) {
+		sleeps++
+		if sleeps == 1 {
+			// A real clock advances across the real wait; the stub
+			// mirrors that deterministically (the reads alone never
+			// advance it).
+			slept = d
+		}
+	}
+
+	if s := m.Sample(); s.CPUPercent != nil {
+		t.Fatalf("first sample must be the baseline")
+	}
+	s2 := m.Sample()
+	if sleeps == 0 {
+		t.Fatalf("the read-budget miss must fall back to the bounded sleep")
+	}
+	if s2.CPUPercent == nil {
+		t.Fatalf("a clock that advances across the sleep must yield a real delta: %s", s2.CPUNote)
+	}
+	if s2.SampleEvery != clockAdvanceSleep.Seconds() {
+		t.Fatalf("the measured window must be the slept duration %v, got %v", clockAdvanceSleep.Seconds(), s2.SampleEvery)
+	}
+	if reads < 4097 {
+		t.Fatalf("the fallback must exhaust the read budget first, reads=%d", reads)
 	}
 }
 

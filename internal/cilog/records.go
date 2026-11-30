@@ -235,8 +235,19 @@ var (
 	rePlainWarning = regexp.MustCompile(`(?i)^warning:\s*(.+)$`)
 	// Go test failures.
 	reGoTestFail = regexp.MustCompile(`^--- FAIL: (\S+)(?: \((\d+\.\d+)s\))?$`)
-	reGoPkgFail  = regexp.MustCompile(`^FAIL[ \t]+(\S+?)[ \t]+\[build failed\]`)
-	reGoPkgFail2 = regexp.MustCompile(`^FAIL[ \t]+(\S+?)[ \t]+([0-9.]+s)`)
+	// RUN 46404135604 repair: the capture-time ASCII contract clamps runs
+	// of three or more dashes to two (no "---" sequence survives into any
+	// captured log, by design), so go test's per-test failure lines arrive
+	// as "-- FAIL: TestName (0.42s)" and the raw form above is dead code
+	// for captured gate output. The hosted Windows go-test failure of run
+	// 46404135604 (internal/perfmon) therefore carried ONLY the
+	// package-level FAIL record - the failing TEST name was structurally
+	// invisible in every record and finding. The clamped form is added:
+	// "-- FAIL:" cannot arise any other way (the clamp is lossy, one-way,
+	// and go test is the only producer of this exact shape).
+	reGoTestFailClamped = regexp.MustCompile(`^-- FAIL: (\S+)(?: \((\d+\.\d+)s\))?$`)
+	reGoPkgFail         = regexp.MustCompile(`^FAIL[ \t]+(\S+?)[ \t]+\[build failed\]`)
+	reGoPkgFail2        = regexp.MustCompile(`^FAIL[ \t]+(\S+?)[ \t]+([0-9.]+s)`)
 	// RUN 45532045379 repair (no exit 1 without a specific
 	// explanation): linker diagnostics carry no severity token and no
 	// file position. The Go internal linker prints "link: duplicated
@@ -295,6 +306,9 @@ func extractDiag(line string) (Record, bool) {
 		return r, true
 	}
 	if m := reGoTestFail.FindStringSubmatch(trim); m != nil {
+		return Record{Severity: SevError, Tool: "go-test", ExitCode: -1, Source: SourceNotProvided, Message: "test failure: " + m[1]}, true
+	}
+	if m := reGoTestFailClamped.FindStringSubmatch(trim); m != nil {
 		return Record{Severity: SevError, Tool: "go-test", ExitCode: -1, Source: SourceNotProvided, Message: "test failure: " + m[1]}, true
 	}
 	if m := reGoPkgFail.FindStringSubmatch(trim); m != nil {

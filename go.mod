@@ -12,7 +12,7 @@ require (
 	github.com/gogpu/wgpu v0.34.15
 	github.com/jfreymuth/oggvorbis v1.0.6
 	github.com/llehouerou/go-mp3 v1.5.0
-	github.com/tphakala/go-flac v1.4.0
+	github.com/tphakala/go-flac v1.5.0
 	github.com/ulikunitz/xz v0.5.17
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/image v0.48.0

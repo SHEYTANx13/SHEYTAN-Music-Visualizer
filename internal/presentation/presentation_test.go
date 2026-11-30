@@ -9,8 +9,8 @@ import (
 
 func TestDestinationCatalogComplete(t *testing.T) {
 	cat := DestinationCatalog()
-	if len(cat) != 12 {
-		t.Fatalf("catalog has %d destinations, want 12", len(cat))
+	if len(cat) != 13 {
+		t.Fatalf("catalog has %d destinations, want 13", len(cat))
 	}
 	for i, d := range cat {
 		if d.Order != i+1 {
@@ -19,6 +19,80 @@ func TestDestinationCatalogComplete(t *testing.T) {
 		if err := ValidateDestination(d.ID); err != nil {
 			t.Errorf("destination %s invalid: %v", d.ID, err)
 		}
+	}
+}
+
+// Run 46404135604: growing the destination catalog must never reset a
+// persisted layout. ReconcileDestinationOrder keeps the user's relative
+// order, inserts missing canonical destinations at their canonical
+// position, drops unknown ids and dedupes — always producing a valid
+// permutation.
+func TestReconcileDestinationOrderLegacySet(t *testing.T) {
+	legacy := []Destination{
+		DestHome, DestStudio, DestWorlds, DestTemplates, DestLibrary,
+		DestSongDNA, DestExport, DestRequirements, DestDownloads,
+		DestSystemFiles, DestSettings, DestDiagnostics,
+	}
+	got := ReconcileDestinationOrder(legacy)
+	if err := ValidateDestinationOrder(got); err != nil {
+		t.Fatalf("reconciled order invalid: %v (%+v)", err, got)
+	}
+	if len(got) != len(Destinations) {
+		t.Fatalf("reconciled order has %d entries, want %d", len(got), len(Destinations))
+	}
+	// mesh lands at its canonical position (after worlds); every other
+	// destination keeps the user's relative order.
+	if got[3] != DestMesh {
+		t.Fatalf("mesh must be inserted at canonical position 3, got %+v", got)
+	}
+	want := []Destination{
+		DestHome, DestStudio, DestWorlds, DestMesh, DestTemplates,
+		DestLibrary, DestSongDNA, DestExport, DestRequirements,
+		DestDownloads, DestSystemFiles, DestSettings, DestDiagnostics,
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("position %d: got %s want %s", i, got[i], want[i])
+		}
+	}
+}
+
+func TestReconcileDestinationOrderKeepsUserReorder(t *testing.T) {
+	// A user reordered export BEFORE library in an older build; the
+	// reconcile must keep that preference, not canonicalize it.
+	persisted := []Destination{
+		DestHome, DestExport, DestLibrary, DestSettings, "bogus", DestHome,
+	}
+	got := ReconcileDestinationOrder(persisted)
+	if err := ValidateDestinationOrder(got); err != nil {
+		t.Fatalf("reconciled order invalid: %v (%+v)", err, got)
+	}
+	idx := map[Destination]int{}
+	for i, d := range got {
+		idx[d] = i
+	}
+	if idx[DestExport] > idx[DestLibrary] {
+		t.Fatalf("user's export-before-library preference must survive: %+v", got)
+	}
+	// home/export/library/settings keep their EXACT relative order;
+	// everything else fills the canonical-consistent gaps.
+	idx = map[Destination]int{}
+	for i, d := range got {
+		idx[d] = i
+	}
+	if !(idx[DestHome] < idx[DestExport] && idx[DestExport] < idx[DestLibrary] && idx[DestLibrary] < idx[DestSettings]) {
+		t.Fatalf("persisted relative order broken: %+v", got)
+	}
+}
+
+func TestReconcileDestinationOrderEmptyAndUnknown(t *testing.T) {
+	got := ReconcileDestinationOrder(nil)
+	if err := ValidateDestinationOrder(got); err != nil {
+		t.Fatalf("nil order must reconcile to the canonical set: %v", err)
+	}
+	got = ReconcileDestinationOrder([]Destination{"bogus", "also-bogus"})
+	if err := ValidateDestinationOrder(got); err != nil {
+		t.Fatalf("all-unknown order must reconcile to the canonical set: %v", err)
 	}
 }
 
@@ -121,7 +195,7 @@ func TestDTORoundTrip(t *testing.T) {
 	if err := json.Unmarshal(b, &back); err != nil {
 		t.Fatalf("unmarshal layout: %v", err)
 	}
-	if back.Version != DTOVersion || len(back.TabOrder) != 12 {
+	if back.Version != DTOVersion || len(back.TabOrder) != 13 {
 		t.Fatalf("layout round trip broken: %+v", back)
 	}
 }
@@ -152,8 +226,13 @@ func TestLayoutStoreRoundTripAndRecovery(t *testing.T) {
 	if err == nil || err != ErrRecovered {
 		t.Fatalf("corrupt recovery err=%v, want ErrRecovered", err)
 	}
-	// v0 migration (fixture updated for the twelve-destination set:
-	// songdna is a first-class destination since repair/run-46033044814).
+	// v0 migration (fixture updated for the thirteen-destination set:
+	// songdna is a first-class destination since repair/run-46033044814;
+	// mesh since run 46404135604). The LEGACY twelve-destination v0 file
+	// below still migrates successfully: ReconcileDestinationOrder keeps
+	// the user's relative order and inserts mesh at its canonical
+	// position (run 46404135604 repair — catalog growth no longer resets
+	// persisted layouts).
 	if err := writeFile(path, []byte(`{"order":["home","studio","worlds","templates","library","songdna","export","requirements","downloads","system-files","settings","diagnostics"]}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +242,9 @@ func TestLayoutStoreRoundTripAndRecovery(t *testing.T) {
 	}
 	if mig.Version != 1 || mig.TabOrder[0] != DestHome {
 		t.Fatalf("v0 migration result %+v", mig)
+	}
+	if len(mig.TabOrder) != 13 || mig.TabOrder[3] != DestMesh {
+		t.Fatalf("legacy v0 order must reconcile to the thirteen-destination set with mesh at its canonical position: %+v", mig.TabOrder)
 	}
 }
 

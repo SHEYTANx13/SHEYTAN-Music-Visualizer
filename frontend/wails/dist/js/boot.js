@@ -23,6 +23,7 @@ import { loadMediaTools, wireMediaTools } from "./mediatools.js";
 import { loadNetwork, loadSystem } from "./system.js";
 import { dnaNeedsPolling, loadSongDNA } from "./songdna.js";
 import { loadWorlds, worldNeedsPolling } from "./worlds.js";
+import { loadMeshPlan, wireMeshPlanRefresh } from "./meshpane.js";
 import { loadAssets, wireAssets } from "./assets.js";
 import { refreshLogTail, wireRuntimeSurfaces } from "./runtime.js";
 import { exportNeedsPolling, loadExportStatus, wireExportControls } from "./exportpane.js";
@@ -59,6 +60,7 @@ export async function loadAll() {
             loadMediaTools(),
             loadSongDNA(),
             loadWorlds(),
+            loadMeshPlan(),
             loadAssets(),
             loadExportStatus(),
         ]);
@@ -128,6 +130,7 @@ export function boot() {
     wireExportControls();
     wireMediaTools();
     wireAssets();
+    wireMeshPlanRefresh();
     wireMaintenance();
     wireRuntimeSurfaces();
     wireGlobalErrorSurface();

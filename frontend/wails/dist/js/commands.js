@@ -11,6 +11,7 @@ import { postCommand, showAPIError, setStatus } from "./api.js";
 import { $, setText } from "./dom.js";
 import { state } from "./state.js";
 import { loadSettings, loadTransport, setIntensityChangeHandler, setPresetApplyHandler } from "./loaders.js";
+import { loadMeshPlan } from "./meshpane.js";
 
 export async function runCommand(id, args) {
     try {
@@ -19,7 +20,13 @@ export async function runCommand(id, args) {
         // Settings-affecting commands refresh the visible state.
         if (id.startsWith("theme.")) await loadSettings();
         if (id === "transport.set-volume") await loadTransport();
-        if (id === "visualizer.preset.apply") setStatus(`preset applied: ${args && args.name}`);
+        if (id === "visualizer.preset.apply") {
+            setStatus(`preset applied: ${args && args.name}`);
+            // The mesh plan is derived from the visualizer config; the
+            // pane refreshes at the same bounded cadence as the other
+            // config-driven surfaces (no polling loop).
+            await loadMeshPlan();
+        }
         if (id === "import.audio") setStatus("import: native dialog handled by the OS");
         if (id === "export.start") setStatus("export: destination chosen, job handed to the export lane");
         if (id === "diagnostics.export") setStatus("diagnostics: bundle written — attach it to your bug report");

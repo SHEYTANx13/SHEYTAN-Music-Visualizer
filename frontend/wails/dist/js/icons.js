@@ -24,6 +24,13 @@ const P = {
         "M3 12h18",
         "M12 3c2.5 2.4 3.8 5.4 3.8 9S14.5 18.6 12 21c-2.5-2.4-3.8-5.4-3.8-9S9.5 5.4 12 3Z",
     ],
+    // Run 46404135604: the Mesh tab icon — a wireframe triangle mesh
+    // (three nodes, their connecting edges), decorative like the rest.
+    mesh: [
+        "M4 18L12 4l8 14H4Z",
+        "M4 18l8-5 8 5",
+        "M12 4v9",
+    ],
     templates: [
         "M4 4h16v5H4z",
         "M4 13h7v7H4z",

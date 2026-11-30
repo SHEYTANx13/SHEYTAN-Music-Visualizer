@@ -1,5 +1,68 @@
 # Changelog
 
+## Run 46404135604 repair + feature run — Windows go-test determinism, macOS lane-death evidence, clamped go-test record naming, Mesh computing tab, go-flac 1.5.0, CodeQL action commit pins (2026-11-30)
+
+- **Windows go-test determinism (run 46404135604 root cause)**: the
+  hosted Windows go-test gate failed on `internal/perfmon` with only a
+  package-level `FAIL` record — the per-test name was structurally
+  invisible because the capture-time ASCII contract clamps
+  three-dash runs to two, so go test's `--- FAIL:` lines arrive as
+  `-- FAIL:` and the collector matched only the raw form. The failing
+  test was `TestMonitorDelta`, whose real-clock second sample raced
+  the hosted Windows monotonic tick: the read-bounded advance wait
+  (4096 reads ≈ 0.1–0.2 ms) cannot cross a ~0.5 ms tick when reads
+  are cheap, so the honest "sample window too small" path failed the
+  test as a coin flip (run 46334120368 green, run 46404135604 red,
+  identical code). The delta test now injects its wall clock
+  (deterministic on every runner), the coarse-tick and frozen-clock
+  mechanisms keep their dedicated pins, and `waitRealWindow` gains a
+  bounded REAL-sleep fallback (3 × 2 ms, sleep-hook injectable) so a
+  real coarse-tick clock always yields a measured window while stub
+  clocks stay read-bounded.
+- **Clamped go-test record naming**: the collector now parses
+  `-- FAIL: TestName` (the only form that survives the ASCII clamp)
+  into a `test failure:` record and scans it as an error finding, so
+  a hosted go-test failure names its failing test again.
+- **macOS lane-death evidence (run 46404135604 root-cause class)**:
+  the build lane produced NO candidate zip, NO gate-time manifest and
+  NO gate-result record at verify time, yet also no scannable record
+  of its own death — the step's console segment was lost runner-side
+  (the run-45678113841 log-loss class). `build-macos.sh` now writes a
+  durable lane progress journal (`ci-logs/macos-lane-progress.txt`,
+  START/DONE/FAIL/SKIP per gate via a `ci_capture_journaled`
+  wrapper), gate skips are console-visible, a package-or-name-it
+  epilogue refuses a green exit without the candidate manifest, and a
+  new `if: always()` workflow step captures the candidate zip +
+  manifest + journal + package gate-result into their own artifact
+  immediately after the build step. The verify step prints the
+  journal in its missing-zip diagnostics: the last START without a
+  DONE pins where the lane died.
+- **Mesh computing tab**: new canonical destination `mesh` (order 4)
+  with a real, deterministic mesh-plan computation
+  (`internal/meshplan` + `GET /api/meshplan` + `js/meshpane.js` +
+  `css/mesh.css`): the vertex/triangle/index/bytes budget of the
+  active visualizer mode (and its optional background layer) at the
+  user's export resolution, grounded in the renderer's real geometry
+  constants and pinned 1:1 by an integrity test against
+  `internal/render`/`internal/visualizer`. The pane states verbatim
+  that the native renderers draw primitives directly — the mesh
+  budget is the blueprint UI-MV-01 §05 scene-runtime contract, not a
+  claim of mesh rendering.
+- **Catalog growth no longer resets layouts**: adding the 13th
+  destination would have made `ValidateDestinationOrder` reject every
+  persisted v0/v1 layout and reset users' tab order. Load paths now
+  reconcile (`ReconcileDestinationOrder`): known destinations keep
+  their exact relative order, missing canonical destinations are
+  inserted at their canonical-consistent position, unknown ids are
+  dropped; corrupt files still recover. Strict validation stays on
+  Save and on the API surface.
+- **Dependencies**: `github.com/tphakala/go-flac` v1.4.0 → v1.5.0
+  (published 2026-11-26; full decoder suite green). The four
+  `github/codeql-action/init` + `analyze` pins move from the
+  v4.39.4 TAG-object SHA (`e0462179…`) to the same release's COMMIT
+  SHA (`1bd86f2f…`, verified `refs/tags/v4.39.4^{}` via ls-remote) —
+  the commit-SHA pinning form.
+
 ## Run 46334120368 repair + UI layout-policy run — macOS candidate verify contract made log-loss-proof, system-read layout policy for every tab (2026-11-30)
 
 - **macOS candidate verify step made evidence-loss-proof (run

@@ -436,8 +436,8 @@ func TestGetTokensMatchesDesignRaw(t *testing.T) {
 	var combined []byte
 	for _, name := range []string{"main.js", "js/api.js", "js/boot.js", "js/commands.js",
 		"js/dom.js", "js/drag.js", "js/exportpane.js", "js/loaders.js",
-		"js/mediatools.js", "js/songdna.js", "js/state.js", "js/system.js",
-		"js/tabs.js", "js/tokens.js"} {
+		"js/mediatools.js", "js/meshpane.js", "js/songdna.js", "js/state.js",
+		"js/system.js", "js/tabs.js", "js/tokens.js"} {
 		b, err := io.ReadAll(mustOpenDist(t, name))
 		if err != nil {
 			t.Errorf("embedded module %s unreadable: %v", name, err)
@@ -445,7 +445,7 @@ func TestGetTokensMatchesDesignRaw(t *testing.T) {
 		}
 		combined = append(combined, b...)
 	}
-	for _, marker := range []string{"/api/diagnostics", "/api/settings", "/api/transport", "/api/command", "/api/songdna", "/api/export", "tokens.json"} {
+	for _, marker := range []string{"/api/diagnostics", "/api/settings", "/api/transport", "/api/command", "/api/songdna", "/api/export", "/api/meshplan", "tokens.json"} {
 		if !bytes.Contains(combined, []byte(marker)) {
 			t.Errorf("frontend modules missing required endpoint reference %s", marker)
 		}
@@ -453,7 +453,8 @@ func TestGetTokensMatchesDesignRaw(t *testing.T) {
 	var cssCombined []byte
 	for _, name := range []string{"css/base.css", "css/topbar.css", "css/tabstrip.css",
 		"css/workspace.css", "css/transport.css", "css/controls.css", "css/dna.css",
-		"css/export.css", "css/statusbar.css", "css/responsive.css", "css/adaptive.css"} {
+		"css/export.css", "css/mesh.css", "css/statusbar.css", "css/responsive.css",
+		"css/adaptive.css"} {
 		b, err := io.ReadAll(mustOpenDist(t, name))
 		if err != nil {
 			t.Errorf("embedded stylesheet %s unreadable: %v", name, err)

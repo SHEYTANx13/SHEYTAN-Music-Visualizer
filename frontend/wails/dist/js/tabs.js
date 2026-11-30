@@ -149,6 +149,7 @@ export function renderDescriptions(destinations) {
         ["templates-desc", "templates"],
         ["library-desc", "library"],
         ["dna-desc", "songdna"],
+        ["mesh-desc", "mesh"],
         ["export-desc", "export"],
         ["requirements-desc", "requirements"],
         ["systemfiles-desc", "system-files"],

@@ -21,11 +21,13 @@ import "fmt"
 // hardcoded indexes.
 type Destination string
 
-// The twelve canonical workspace destinations.
+// The thirteen canonical workspace destinations (run 46404135604 adds
+// DestMesh — the mesh-computing plan surface).
 const (
 	DestHome         Destination = "home"
 	DestStudio       Destination = "studio"
 	DestWorlds       Destination = "worlds"
+	DestMesh         Destination = "mesh"
 	DestTemplates    Destination = "templates"
 	DestLibrary      Destination = "library"
 	DestSongDNA      Destination = "songdna"
@@ -39,9 +41,9 @@ const (
 
 // Destinations is the canonical ordered destination set.
 var Destinations = []Destination{
-	DestHome, DestStudio, DestWorlds, DestTemplates, DestLibrary,
-	DestSongDNA, DestExport, DestRequirements, DestDownloads,
-	DestSystemFiles, DestSettings, DestDiagnostics,
+	DestHome, DestStudio, DestWorlds, DestMesh, DestTemplates,
+	DestLibrary, DestSongDNA, DestExport, DestRequirements,
+	DestDownloads, DestSystemFiles, DestSettings, DestDiagnostics,
 }
 
 // DestinationInfo describes one destination for shell navigation bars.
@@ -70,23 +72,30 @@ func DestinationCatalog() []DestinationInfo {
 		// honest no-track/pending/ready states (no fake worlds).
 		{ID: DestWorlds, Title: "Worlds", Icon: "worlds", Order: 3, Available: true,
 			Description: "The per-track multi-scene world plan: chapters, world elements, camera and lighting derived from the measured Song DNA."},
-		{ID: DestTemplates, Title: "Templates", Icon: "templates", Order: 4, Available: true,
+		// Run 46404135604: the Mesh tab computes the REAL deterministic
+		// mesh/geometry budget of the active visualizer mode (grounded in
+		// the renderer's own constants) for the user's export resolution —
+		// the scene-runtime contract of blueprint UI-MV-01 §05. It states
+		// honestly that the native renderers draw primitives directly.
+		{ID: DestMesh, Title: "Mesh", Icon: "mesh", Order: 4, Available: true,
+			Description: "The deterministic mesh/geometry budget of the active visualizer mode: vertices, triangles, topology and bytes, computed from the real renderer geometry."},
+		{ID: DestTemplates, Title: "Templates", Icon: "templates", Order: 5, Available: true,
 			Description: "Built-in visualizer presets with their real parameters; the rendered frames stay native-shell surfaces."},
-		{ID: DestLibrary, Title: "Library", Icon: "library", Order: 5, Available: true,
+		{ID: DestLibrary, Title: "Library", Icon: "library", Order: 6, Available: true,
 			Description: "Imported songs and project files."},
-		{ID: DestSongDNA, Title: "Song DNA", Icon: "songdna", Order: 6, Available: true,
+		{ID: DestSongDNA, Title: "Song DNA", Icon: "songdna", Order: 7, Available: true,
 			Description: "The measured per-track music DNA: real DSP features and the artistic defaults it drives."},
-		{ID: DestExport, Title: "Export", Icon: "export", Order: 7, Available: true,
+		{ID: DestExport, Title: "Export", Icon: "export", Order: 8, Available: true,
 			Description: "Deterministic offline MP4 export and validation."},
-		{ID: DestRequirements, Title: "Requirements", Icon: "requirements", Order: 8, Available: true,
+		{ID: DestRequirements, Title: "Requirements", Icon: "requirements", Order: 9, Available: true,
 			Description: "Local media-tool requirements status (FFmpeg/FFprobe)."},
-		{ID: DestDownloads, Title: "Downloads", Icon: "downloads", Order: 9, Available: true,
+		{ID: DestDownloads, Title: "Downloads", Icon: "downloads", Order: 10, Available: true,
 			Description: "App-managed FFmpeg/FFprobe engine downloads: real file size, real progress, real status (run 45532045379)."},
-		{ID: DestSystemFiles, Title: "System Files", Icon: "system-files", Order: 10, Available: true,
+		{ID: DestSystemFiles, Title: "System Files", Icon: "system-files", Order: 11, Available: true,
 			Description: "Selected-scope file/folder analysis with least privilege."},
-		{ID: DestSettings, Title: "Settings", Icon: "settings", Order: 11, Available: true,
+		{ID: DestSettings, Title: "Settings", Icon: "settings", Order: 12, Available: true,
 			Description: "Theme intensity, renderer preference, performance mode."},
-		{ID: DestDiagnostics, Title: "Diagnostics", Icon: "diagnostics", Order: 12, Available: true,
+		{ID: DestDiagnostics, Title: "Diagnostics", Icon: "diagnostics", Order: 13, Available: true,
 			Description: "Build identity, data layout, log path, renderer evidence."},
 	}
 }

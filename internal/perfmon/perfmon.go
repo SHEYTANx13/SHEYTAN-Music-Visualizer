@@ -83,6 +83,11 @@ type Monitor struct {
 	// testable on every platform (run 46255704023: hosted Windows go-test
 	// failed because two immediate samples landed in one ~0.5 ms tick).
 	nowFn func() time.Time
+	// sleepFn is the real-wait hook (default time.Sleep) used ONLY when
+	// the read budget alone failed to cross a clock tick. Tests that
+	// stub nowFn install a no-op sleepFn so stub/frozen clocks stay
+	// read-bounded and instant (run 46404135604 repair).
+	sleepFn func(time.Duration)
 }
 
 // clockAdvanceMaxReads bounds the advance-wait by READ COUNT, not by the
@@ -92,10 +97,28 @@ type Monitor struct {
 // frozen/stub clock.
 const clockAdvanceMaxReads = 4096
 
+// Run 46404135604 repair: the read budget alone is a RACE on hosts where
+// a clock read is cheap. On the hosted Windows runner the monotonic tick
+// is ~0.5 ms while a single time.Now read costs a few dozen nanoseconds,
+// so the whole 4096-read budget (~0.1-0.2 ms of real time) can still sit
+// INSIDE the same tick as the previous sample — the second sample then
+// honestly reports "sample window too small" and hosted go-test failed
+// on exactly that coin flip (run 46334120368 green, run 46404135604 red,
+// identical code). The wait therefore falls back to a bounded REAL sleep
+// between read rounds: a real clock always advances within a few
+// milliseconds, a stub/frozen clock in tests installs a no-op sleepFn
+// and terminates read-bounded with the honest too-small note. Worst
+// case for a real clock: 3 x 2 ms — a user-triggered on-demand sample,
+// never a background loop.
+const (
+	clockAdvanceAttempts = 3
+	clockAdvanceSleep    = 2 * time.Millisecond
+)
+
 // NewMonitor returns a monitor whose CPU-time source is the platform
 // implementation.
 func NewMonitor() *Monitor {
-	return &Monitor{nowCPUFn: processCPUMillis, nowFn: time.Now}
+	return &Monitor{nowCPUFn: processCPUMillis, nowFn: time.Now, sleepFn: time.Sleep}
 }
 
 // Sample takes one observation. The first sample on a monitor is the
@@ -173,21 +196,32 @@ func (m *Monitor) Sample() Snapshot {
 
 // waitRealWindow returns a wall instant strictly after the previous
 // sample whenever the OS clock can provide one within the bounded
-// read budget, so a coarse-tick platform (Windows ~0.5 ms resolution)
-// never reports a broken second sample. The very first sample of a
-// monitor has no previous instant and returns immediately. If the
-// clock truly never advances within the budget (a frozen/stub clock),
-// the last reading is returned and the caller's honest "sample window
-// too small" note remains the output — never a fabricated window.
+// budget (read rounds interleaved with a bounded real-sleep fallback),
+// so a coarse-tick platform (Windows ~0.5 ms resolution) never reports
+// a broken second sample. The very first sample of a monitor has no
+// previous instant and returns immediately. If the clock truly never
+// advances within the budget (a frozen/stub clock — tests install a
+// no-op sleepFn), the last reading is returned and the caller's honest
+// "sample window too small" note remains the output — never a
+// fabricated window.
 func (m *Monitor) waitRealWindow() time.Time {
 	now := m.nowFn()
 	if !m.lastHas || now.After(m.lastAt) {
 		return now
 	}
-	for i := 0; i < clockAdvanceMaxReads; i++ {
-		now = m.nowFn()
-		if now.After(m.lastAt) {
-			return now
+	for attempt := 0; attempt < clockAdvanceAttempts; attempt++ {
+		for i := 0; i < clockAdvanceMaxReads; i++ {
+			now = m.nowFn()
+			if now.After(m.lastAt) {
+				return now
+			}
+		}
+		// The read budget alone did not cross a tick boundary (cheap
+		// reads on a coarse-tick host): sleep a bounded real slice and
+		// re-read. A no-op sleepFn (stub clocks in tests) turns this
+		// into the old read-bounded behavior.
+		if m.sleepFn != nil {
+			m.sleepFn(clockAdvanceSleep)
 		}
 	}
 	return now

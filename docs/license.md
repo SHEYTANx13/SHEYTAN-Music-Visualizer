@@ -180,7 +180,7 @@ repositories); they are reproduced here by reference, not copied.
 | gonum.org/v1/gonum | v0.17.0 | BSD-3-Clause (Copyright ©2013 The Gonum Authors) |
 | github.com/go-audio/wav | v1.1.0 | Apache-2.0 |
 | github.com/llehouerou/go-mp3 | v1.5.0 | Apache-2.0 |
-| github.com/tphakala/go-flac | v1.4.0 | MIT (Copyright (c) 2026 Tomi P. Hakala) |
+| github.com/tphakala/go-flac | v1.5.0 | MIT (Copyright (c) 2026 Tomi P. Hakala) |
 | github.com/jfreymuth/oggvorbis | v1.0.5 | MIT (Copyright (c) 2016 Johann Freymuth) |
 | github.com/ebitengine/oto/v3 | v3.5.1 | Apache-2.0 |
 | github.com/gogpu/wgpu | v0.34.7 | MIT |

@@ -293,6 +293,12 @@ var (
 		regexp.MustCompile(`::error::`),
 		regexp.MustCompile(`##\[error\]`),
 		regexp.MustCompile(`^--- FAIL: `),
+		// RUN 46404135604 repair: the capture-time ASCII contract clamps
+		// three-dash runs to two, so go test per-test failures arrive as
+		// "-- FAIL: TestName" in every captured log. Without this pattern
+		// the failing TEST line was neither a finding nor a record (only
+		// the package-level FAIL line was).
+		regexp.MustCompile(`^-- FAIL: `),
 		regexp.MustCompile(`^FAIL[ \t]+\S`),
 		regexp.MustCompile(`^ERROR:`),
 	}

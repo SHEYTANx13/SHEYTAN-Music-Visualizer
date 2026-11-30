@@ -16,6 +16,7 @@ export const state = {
     media: null,
     dna: null,
     worlds: null,
+    mesh: null,
     assets: null,
     exportJob: null,
 };

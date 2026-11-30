@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/maintenance"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/mediatools"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/meshplan"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/perfmon"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/presentation"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/render"
@@ -286,6 +288,16 @@ func (s *SheytanService) GetTokens() (string, error) {
 // with display metadata, including honest empty states.
 func (s *SheytanService) GetDestinationCatalog() []presentation.DestinationInfo {
 	return presentation.DestinationCatalog()
+}
+
+// GetMeshPlan computes the deterministic mesh/geometry budget of the
+// CURRENT visualizer configuration at the requested target resolution
+// (run 46404135604 task: "add ui for Mesh computing"). Invalid
+// resolutions are typed errors; the numbers come from the real
+// renderer geometry (internal/meshplan), never from the shell.
+func (s *SheytanService) GetMeshPlan(width, height int) (meshplan.Plan, error) {
+	cfg := s.studio.Config()
+	return meshplan.Compute(cfg, width, height)
 }
 
 // GetSettings returns the shell-visible settings snapshot.
@@ -848,6 +860,30 @@ func NewAssetHandler(svc *SheytanService) http.Handler {
 	})
 	get("/api/destinations", func(w http.ResponseWriter, _ *http.Request) error {
 		writeJSON(w, http.StatusOK, map[string]any{"destinations": svc.GetDestinationCatalog()})
+		return nil
+	})
+	get("/api/meshplan", func(w http.ResponseWriter, r *http.Request) error {
+		q := r.URL.Query()
+		width, height := 1920, 1080
+		if raw := q.Get("width"); raw != "" {
+			v, err := strconv.Atoi(raw)
+			if err != nil {
+				return &FacadeError{Kind: KindInvalidArgs, Reason: fmt.Sprintf("meshplan width %q is not an integer", raw)}
+			}
+			width = v
+		}
+		if raw := q.Get("height"); raw != "" {
+			v, err := strconv.Atoi(raw)
+			if err != nil {
+				return &FacadeError{Kind: KindInvalidArgs, Reason: fmt.Sprintf("meshplan height %q is not an integer", raw)}
+			}
+			height = v
+		}
+		plan, err := svc.GetMeshPlan(width, height)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, plan)
 		return nil
 	})
 	get("/api/settings", func(w http.ResponseWriter, _ *http.Request) error {

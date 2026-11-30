@@ -70,8 +70,53 @@ fail_gate() {
   SHEYTAN_LOUD_ERRORS=$((SHEYTAN_LOUD_ERRORS + 1))
   printf 'ERROR: gate %s FAILED (see the captured output above in this step; the gate result JSON in ci-logs/gate-results carries the exit code and timing)\n' "$1" | tee -a "$CI_LOG_FILE" >&2
 }
-skip_gate() { SKIPPED_GATES="$SKIPPED_GATES $1"; printf 'SKIPPED: gate %s (%s)\n' "$1" "$2" >>"$CI_LOG_FILE"; }
-blocked_gate() { SKIPPED_GATES="$SKIPPED_GATES $1"; printf 'BLOCKED: gate %s (%s)\n' "$1" "$2" >>"$CI_LOG_FILE"; }
+skip_gate() {
+  SKIPPED_GATES="$SKIPPED_GATES $1"
+  # RUN 46404135604 repair: a skip is now ALSO a console line. The old
+  # log-only form left a silently skipped package gate invisible to the
+  # step's own output surface (the verify step's absence-is-NOT-PASS
+  # diagnostics had nothing to point at).
+  printf 'SKIPPED: gate %s (%s)\n' "$1" "$2" | tee -a "$CI_LOG_FILE" >&2
+  journal SKIP "$1 (${2:-})"
+}
+blocked_gate() {
+  SKIPPED_GATES="$SKIPPED_GATES $1"
+  printf 'BLOCKED: gate %s (%s)\n' "$1" "$2" | tee -a "$CI_LOG_FILE" >&2
+  journal BLOCKED "$1 (${2:-})"
+}
+
+# RUN 46404135604 repair (the lane-death evidence class): the hosted
+# run produced NO zip, NO gate-time manifest and NO gate-result record
+# at verify time, yet ALSO no scannable record from this script — the
+# step's console segment was lost runner-side (the run-45678113841
+# log-loss class) before any ERROR line could reach the collector. The
+# lane therefore writes a DURABLE progress journal: one line per gate
+# START/DONE/FAIL/SKIP into ci-logs/macos-lane-progress.txt (the
+# macOS log-part artifact uploads ci-logs with if:always()). Whatever
+# kills this lane, the journal still names the last gate that started
+# and the last one that completed — the death is PINNED, not guessed.
+journal() {
+  printf '%s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$1" "$2" >> "$LANE_JOURNAL" 2>/dev/null || true
+}
+LANE_JOURNAL="$PWD/ci-logs/macos-lane-progress.txt"
+mkdir -p "$(dirname "$LANE_JOURNAL")"
+: > "$LANE_JOURNAL"
+
+# ci_capture_journaled wraps ci_capture with the journal (same
+# arguments, same return code, same CI_CAPTURE_EXIT contract). Env
+# prefixes (CI_TOOL_CONTEXT=...) survive as command words.
+ci_capture_journaled() {
+  local g="$2"
+  journal START "$g"
+  local rc=0
+  ci_capture "$@" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    journal DONE "$g"
+  else
+    journal "FAILRC=$rc" "$g"
+  fi
+  return "$rc"
+}
 
 # (The ERR/EXIT loud-death traps are installed by scripts/ci/loud-death.sh
 # at the top of this script — the run-46168717789 inline ERR trap was
@@ -109,23 +154,23 @@ if ! command -v go >/dev/null 2>&1; then
   blocked_gate gpu-validation "go toolchain not found on PATH"
   blocked_gate gui-smoke "go toolchain not found on PATH"
 else
-  CI_TOOL_CONTEXT="gate:toolchain" ci_capture "$JOB" toolchain-report bash -c 'go version; echo "GOOS=$(go env GOOS) GOARCH=$(go env GOARCH) CGO_ENABLED=$(go env CGO_ENABLED)"; clang --version | head -1; xcodebuild -version 2>/dev/null | head -1 || echo "xcodebuild: NOT AVAILABLE"' ||
+  CI_TOOL_CONTEXT="gate:toolchain" ci_capture_journaled "$JOB" toolchain-report bash -c 'go version; echo "GOOS=$(go env GOOS) GOARCH=$(go env GOARCH) CGO_ENABLED=$(go env CGO_ENABLED)"; clang --version | head -1; xcodebuild -version 2>/dev/null | head -1 || echo "xcodebuild: NOT AVAILABLE"' ||
     fail_gate toolchain-report
 
-  ci_capture "$JOB" gofmt-verify bash -c 'out=$(gofmt -l .); if [ -n "$out" ]; then printf "%s\n" "$out"; echo "ERROR: gofmt reported unformatted files"; exit 1; fi; echo "gofmt clean"' ||
+  ci_capture_journaled "$JOB" gofmt-verify bash -c 'out=$(gofmt -l .); if [ -n "$out" ]; then printf "%s\n" "$out"; echo "ERROR: gofmt reported unformatted files"; exit 1; fi; echo "gofmt clean"' ||
     fail_gate gofmt-verify
 
-  ci_capture "$JOB" go-mod-verify go mod verify || fail_gate go-mod-verify
+  ci_capture_journaled "$JOB" go-mod-verify go mod verify || fail_gate go-mod-verify
 
-  ci_capture "$JOB" go-test go test $GO_TAGS ./... || fail_gate go-test
-  ci_capture "$JOB" go-vet go vet $GO_TAGS ./... || fail_gate go-vet
-  ci_capture "$JOB" go-build-packages go build $GO_TAGS ./... || fail_gate go-build-packages
+  ci_capture_journaled "$JOB" go-test go test $GO_TAGS ./... || fail_gate go-test
+  ci_capture_journaled "$JOB" go-vet go vet $GO_TAGS ./... || fail_gate go-vet
+  ci_capture_journaled "$JOB" go-build-packages go build $GO_TAGS ./... || fail_gate go-build-packages
 
   BI=github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/buildinfo
   LDVALS=("-X ${BI}.version=${SHEYTAN_BUILD_VERSION:-BETA}" "-X ${BI}.commit=${SHEYTAN_BUILD_COMMIT:-unknown}" "-X ${BI}.date=${SHEYTAN_BUILD_DATE:-unknown}" "-X ${BI}.builtBy=${SHEYTAN_BUILT_BY:-github-actions}")
   LDFLAGS=(-ldflags "${LDVALS[*]}")
-  if ci_capture "$JOB" build-executable go build -trimpath $GO_TAGS "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/sheytan-music-visualizer ./cmd/sheytan-music-visualizer; then
-    CI_TOOL_CONTEXT="runtime:--version" ci_capture "$JOB" run-version bash -c './bin/sheytan-music-visualizer --version | tee /tmp/version.txt; grep -q "version: BETA" /tmp/version.txt || grep -q "version BETA" /tmp/version.txt || grep -q "BETA" /tmp/version.txt' ||
+  if ci_capture_journaled "$JOB" build-executable go build -trimpath $GO_TAGS "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/sheytan-music-visualizer ./cmd/sheytan-music-visualizer; then
+    CI_TOOL_CONTEXT="runtime:--version" ci_capture_journaled "$JOB" run-version bash -c './bin/sheytan-music-visualizer --version | tee /tmp/version.txt; grep -q "version: BETA" /tmp/version.txt || grep -q "version BETA" /tmp/version.txt || grep -q "BETA" /tmp/version.txt' ||
       fail_gate run-version
   else
     fail_gate build-executable
@@ -139,7 +184,7 @@ else
   # with the shell icon (icon.icns from the tracked iconset via
   # iconutil) and the CLI as a companion tool.
   GUI_EXE_OK=0
-  if ci_capture "$JOB" build-wails-shell go build -trimpath $GO_TAGS -tags "purego,sheytan_nogpu" "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/app-wails ./cmd/app-wails; then
+  if ci_capture_journaled "$JOB" build-wails-shell go build -trimpath $GO_TAGS -tags "purego,sheytan_nogpu" "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/app-wails ./cmd/app-wails; then
     GUI_EXE_OK=1
   else
     fail_gate build-wails-shell
@@ -153,7 +198,7 @@ else
   note "parity gates (race/export/audio/gpu/gui-smoke) run as build-macos workflow steps; see the job log for their authoritative gate records"
 
   if [ "$GUI_EXE_OK" -eq 1 ] && [ -f bin/sheytan-music-visualizer ]; then
-    ci_capture "$JOB" package-macos bash -c '
+    ci_capture_journaled "$JOB" package-macos bash -c '
       set -Eeuo pipefail
       mkdir -p dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS dist/SHEYTAN-Music-Visualizer.app/Contents/Resources
       # RUN 45297707372 ship-the-shell: CFBundleExecutable is the native
@@ -328,5 +373,17 @@ if [ -n "$FAILED_GATES" ]; then
   note "FINAL: FAIL"
   exit 1
 fi
+# RUN 46404135604 package-or-name-it epilogue: a fully green run MUST
+# have produced the gate-time candidate manifest (the package-macos
+# gate writes it after verifying the zip). Reaching FINAL: PASS without
+# it is impossible by construction; if that ever happens it is NAMED
+# here, with the lane journal printed, instead of surfacing later as an
+# evidence-less missing artifact at the verify step.
+if [ ! -f "ci-logs/macos-candidate-manifest.txt" ]; then
+  printf 'ERROR: package-macos did not produce ci-logs/macos-candidate-manifest.txt despite a green run (the package gate did not run to completion); lane journal:\n' | tee -a "$CI_LOG_FILE" >&2
+  cat "$LANE_JOURNAL" >&2 2>/dev/null || true
+  exit 1
+fi
+journal LANE-DONE "all gates complete; candidate manifest present"
 note "FINAL: PASS (this script gates; parity gates run as build-macos workflow steps and are judged there)"
 exit 0

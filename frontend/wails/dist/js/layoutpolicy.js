@@ -61,6 +61,7 @@ const TAB_PROFILES = {
     home: { mode: "auto" },
     studio: { mode: "prefer-wide", minUsable: { w: 320, h: 380 }, minWide: { w: 720, h: 420 } },
     worlds: { mode: "auto" },
+    mesh: { mode: "prefer-wide", minUsable: { w: 320, h: 340 }, minWide: { w: 680, h: 400 } },
     templates: { mode: "auto" },
     library: { mode: "auto" },
     songdna: { mode: "prefer-wide", minUsable: { w: 320, h: 360 }, minWide: { w: 680, h: 400 } },
