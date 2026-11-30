@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="css/worlds.css">
     <link rel="stylesheet" href="css/assets.css">
     <link rel="stylesheet" href="css/export.css">
+    <link rel="stylesheet" href="css/canvas.css">
     <link rel="stylesheet" href="css/statusbar.css">
     <link rel="stylesheet" href="css/responsive.css">
     <link rel="stylesheet" href="css/adaptive.css">
@@ -103,6 +104,14 @@
                 <span id="transport-position">position: unknown</span>
                 <span id="transport-total">total: unknown</span>
                 <span id="transport-device">device: unknown</span>
+            </div>
+            <div class="mv-canvas-frame">
+                <div class="mv-canvas-head">
+                    <h3>Music video canvas</h3>
+                    <span id="mv-canvas-state" class="status-chip" role="status" aria-live="polite">waiting for evidence</span>
+                </div>
+                <canvas id="mv-canvas" aria-label="Music video evidence canvas: measured spectral bands, world-plan chapter timeline, beat grid and the real transport playhead" role="img"></canvas>
+                <p class="note">Real evidence only: the three bands are the measured DSP energies, the spans are the world-plan chapters, the gold ticks are the measured beat grid and the red line is the live transport position. The frames of the finished video are rendered by the Go core — this canvas never fakes a preview.</p>
             </div>
             <p class="note" id="studio-track-note"></p>
         </section>
@@ -402,6 +411,17 @@
                     <span id="logtail-state" class="status-chip" role="status" aria-live="polite">not read yet</span>
                 </div>
                 <pre id="logtail-view" class="json-view" aria-label="Application log tail"></pre>
+            </div>
+            <div class="card">
+                <h3>Storage cleaner</h3>
+                <p class="note">Measure and clean the app-owned housekeeping directories: the render cache, temporary files, rotated log generations and crash reports. Your projects and exported music videos are never part of the cleaner — they cannot be deleted here, by construction in the Go core.</p>
+                <div class="probe-row">
+                    <button type="button" id="cmd-maint-scan" class="btn">Measure cleanable space</button>
+                    <button type="button" id="cmd-maint-clean" class="btn btn-danger">Clean now</button>
+                </div>
+                <dl id="maint-targets" class="kv"></dl>
+                <p class="note" id="maint-note" role="status" aria-live="polite"></p>
+                <span id="maint-state" class="status-chip" role="status" aria-live="polite">not measured yet</span>
             </div>
             <div class="card">
                 <h3>Log bundle</h3>

@@ -74,8 +74,27 @@ func TestBuildDeterministicPerTrack(t *testing.T) {
 	}
 	b1, _ := json.Marshal(p1)
 	b2, _ := json.Marshal(p2)
-	if string(b1) != string(b2) {
-		t.Fatalf("plan is not deterministic for identical inputs")
+	// GeneratedUTC is a second-resolution wall-clock stamp of WHEN the
+	// plan was generated — bookkeeping by design, not plan content. Two
+	// builds that cross a one-second boundary legitimately differ in
+	// that one field; comparing it made this test flake at the rate of
+	// "second boundary crossed during the test" (observed once in a
+	// full-suite run 46255704023: hosted lanes run this on every
+	// platform). The determinism contract covers the PLAN CONTENT:
+	// strip the stamp and compare everything else byte-for-byte.
+	var m1, m2 map[string]any
+	if err := json.Unmarshal(b1, &m1); err != nil {
+		t.Fatalf("decode plan 1: %v", err)
+	}
+	if err := json.Unmarshal(b2, &m2); err != nil {
+		t.Fatalf("decode plan 2: %v", err)
+	}
+	delete(m1, "generatedUtc")
+	delete(m2, "generatedUtc")
+	c1, _ := json.Marshal(m1)
+	c2, _ := json.Marshal(m2)
+	if string(c1) != string(c2) {
+		t.Fatalf("plan content is not deterministic for identical inputs")
 	}
 	// A different track (different fingerprint) must never share the
 	// seed, even with the same DNA seed.

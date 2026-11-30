@@ -107,7 +107,15 @@ real-time preview canvas is owned by the native render stack.
   through `visualizer.Config.BackgroundImageID`); on-demand process
   performance (`/api/performance`, internal/perfmon) and the bounded
   live log tail (`/api/diagnostics/log-tail`) are user-triggered
-  runtime surfaces. The
+  runtime surfaces; the Studio pane's music video canvas (run
+  46255704023, js/canvas.js) draws the REAL measured evidence — the
+  three DSP band energies, the world-plan chapter timeline, the
+  measured beat grid and the live transport playhead — and never
+  renders frames (the web shell renders evidence, it does not render
+  frames); the Diagnostics storage cleaner (`/api/maintenance` +
+  `POST /api/maintenance/clean`, internal/maintenance) is a
+  user-triggered scan/clean of app-owned cache/temp/rotated-log/crash
+  directories that structurally cannot touch projects or exports. The
   retired-toolkit guard
   (`scripts/ci/check-no-fyne.sh`) keeps Fyne and go-gui out of the
   tree.

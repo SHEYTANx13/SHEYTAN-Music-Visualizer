@@ -41,6 +41,17 @@
     border: 1px solid var(--c-line-divider);
     border-radius: var(--radius-lg);
     padding: 12px 16px;
+    /* AAA polish (run 46255704023): cards answer the pointer with a
+       deliberate ember-edge lift — border/shadow only (no layout
+       thrash), collapsed to static by the reduced-motion rules. */
+    transition:
+        border-color var(--motion-base) var(--motion-easing-standard),
+        box-shadow var(--motion-base) var(--motion-easing-standard);
+}
+
+.card:hover {
+    border-color: rgba(213, 29, 42, 0.55);
+    box-shadow: 0 4px 18px rgba(159, 11, 24, calc(0.16 * var(--glow-strength) * 4));
 }
 
 .card h3 {

@@ -195,14 +195,15 @@ check("B7-no-needs-preflight-windows",
 check("B7-no-needs-preflight-linux",
       not re.search(r"build-linux:\n(?:.*\n)*?\s+needs: preflight", bd))
 
-# B11: collector depends on ALL evidence jobs (preflight + the five
-# platform targets of the run 44330231458 five-platform expansion; the
-# former three-job assertion was stale) and the collector's job-level
-# condition is the plain always() form (run 44449832903 repair: the
-# consolidated report must still be produced after a user cancellation,
-# so && !cancelled() must not return there).
+# B11: collector depends on ALL evidence jobs (the four platform
+# targets; run 46255704023 removed the hosted preflight job by explicit
+# task order, so the collector's needs list carries the platforms only)
+# and the collector's job-level condition is the plain always() form
+# (run 44449832903 repair: the consolidated report must still be
+# produced after a user cancellation, so && !cancelled() must not
+# return there).
 check("B11-collector-needs-all",
-      "needs: [preflight, build-windows, build-linux, build-macos, build-android]" in bd
+      "needs: [build-windows, build-linux, build-macos, build-android]" in bd
       and "needs: [preflight, build-windows, build-linux, codeql]" not in bd)
 check("B11-collector-always", "\n    if: always()\n" in bd)
 
@@ -219,15 +220,16 @@ check("B12-no-cancel-in-progress", "cancel-in-progress: false" in bd)
 check("B13-dispatch", "workflow_dispatch:" in bd)
 
 # bootstrap step in every evidence-producing job
-check("A-bootstrap-preflight+platform", bd.count("Bootstrap CI log directories (guaranteed evidence)") >= 4,
+check("A-bootstrap-platform+collector", bd.count("Bootstrap CI log directories (guaranteed evidence)") >= 5,
       f"found {bd.count('Bootstrap CI log directories (guaranteed evidence)')} in build.yml")
 check("A-bootstrap-codeql-analyze", cq.count("Bootstrap CI log directories (guaranteed evidence)") >= 2)
 check("A-bootstrap-script-exists", open("scripts/ci/bootstrap-logs.sh").read().startswith("#!/usr/bin/env bash"))
 check("A-bootstrap-ps1-exists", "New-Item -ItemType Directory -Force -Path $logDir" in open("scripts/ci/Bootstrap-Logs.ps1").read())
 
 # artifact identity: run_attempt in every log-part name
-for name in ["preflight-logs-part-attempt${{ github.run_attempt }}",
-             "windows-logs-part-attempt${{ github.run_attempt }}",
+# run 46255704023: the preflight log part no longer exists (the hosted
+# preflight job was removed by task order)
+for name in ["windows-logs-part-attempt${{ github.run_attempt }}",
              "linux-logs-part-attempt${{ github.run_attempt }}"]:
     check("identity-" + name.split("-")[0], name in bd, name)
 check("identity-codeql-go", "codeql-logs-part-go-attempt${{ github.run_attempt }}" in cq)
@@ -253,10 +255,10 @@ check("fail-closed", "Fail closed unless every required gate succeeded" in bd)
 # (artifact names derived from RUN_ATTEMPT inside the writer); the download
 # steps must keep using the same attempt-suffixed artifact names.
 check("manifest-agreement",
-      'name: preflight-logs-part-attempt${{ github.run_attempt }}' in bd
+      'name: windows-logs-part-attempt${{ github.run_attempt }}' in bd
       and 'write-manifest.py --profile caller --out ci-parts/manifest.json' in bd)
 check("manifest-writer-source-agreement",
-      "preflight-logs-part-attempt{attempt}" in open("scripts/ci/write-manifest.py").read())
+      "windows-logs-part-attempt{attempt}" in open("scripts/ci/write-manifest.py").read())
 
 # least privilege (run 43612608237 architecture): build.yml must NOT
 # call the codeql workflow at all (no reusable call, no broadened
@@ -517,16 +519,18 @@ fi
   export REF='refs/heads/release/v1.0"weird\κυρία}'   # quotes, backslash, Unicode, slashes
   export EVENT=workflow_dispatch REPO='SHEYTANx13/SHEYTAN-Music-Visualizer' RUNNER_OS_LABEL=Linux
   export STARTED_AT=""   # optional value may be empty
-  # Five-platform contract: the writer demands EXACTLY the env names
-  # build.yml's "Write run manifest" step passes (preflight + four product
-  # platforms). Run 45455106994 repair: this fixture previously still
-  # exported RESULT_IOS/DOWNLOAD_IOS, which MASKED the writer/Workflow env
+  # Platform contract: the writer demands EXACTLY the env names
+  # build.yml's "Write run manifest" step passes (the four product
+  # platforms; run 46255704023 removed the hosted preflight job by task
+  # order, so the PREFLIGHT names are gone from both sides). Run
+  # 45455106994 repair: this fixture previously still exported
+  # RESULT_IOS/DOWNLOAD_IOS, which MASKED the writer/Workflow env
   # desync - the writer demanded iOS names the workflow no longer passes,
   # every hosted manifest step failed closed, and collect-logs went red
   # with the run-42376176493 signature while this suite stayed green.
-  export RESULT_PREFLIGHT=success RESULT_WINDOWS=skipped RESULT_LINUX=failure
+  export RESULT_WINDOWS=skipped RESULT_LINUX=failure
   export RESULT_MACOS=success RESULT_ANDROID=skipped
-  export DOWNLOAD_PREFLIGHT=success DOWNLOAD_WINDOWS=skipped DOWNLOAD_LINUX=success
+  export DOWNLOAD_WINDOWS=skipped DOWNLOAD_LINUX=success
   export DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=skipped
   python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m1/manifest.json >writer.out 2>&1
   echo $? > writer.rc
@@ -540,10 +544,10 @@ assert doc["ref"] == 'refs/heads/release/v1.0"weird\\κυρία}', doc["ref"]
 assert doc["event"] == "workflow_dispatch"
 assert doc["start_time_utc"] == ""
 results = {j["name"]: j["result"] for j in doc["jobs"]}
-assert results == {"preflight": "success", "build-windows": "skipped", "build-linux": "failure",
+assert results == {"build-windows": "skipped", "build-linux": "failure",
                    "build-macos": "success", "build-android": "skipped"}, results
 required = {j["name"]: j["required"] for j in doc["jobs"]}
-assert required == {"preflight": True, "build-windows": True, "build-linux": True,
+assert required == {"build-windows": True, "build-linux": True,
                     "build-macos": True, "build-android": True}, required
 # run 43612608237: CodeQL is an independent workflow — the caller manifest
 # records that fact without declaring CodeQL evidence rows.
@@ -551,8 +555,9 @@ assert doc.get("codeql", {}).get("job") == "independent-workflow", doc.get("code
 assert doc["codeql"]["result"] == "NOT_APPLICABLE"
 outs = {d["artifact"]: d["outcome"] for d in doc["downloads"]}
 # Run 45347124889: the iOS log part was removed with the iOS build;
-# the downloads list carries the four product platforms.
-assert len(outs) == 5 and all(v in ("success", "skipped") for v in outs.values())
+# run 46255704023: the preflight log part was removed with the hosted
+# preflight job; the downloads list carries the four product platforms.
+assert len(outs) == 4 and all(v in ("success", "skipped") for v in outs.values())
 assert not any("codeql" in a for a in outs)
 assert os.path.getsize(os.path.join(t, "m1/manifest.json")) > 0
 assert not [f for f in os.listdir(os.path.join(t, "m1")) if f.startswith(".manifest-")], "temp file left behind"
@@ -560,7 +565,7 @@ assert os.path.exists(os.path.join(t, "m1/manifest-diagnostics.txt"))
 print("H31-OK")
 PYCHK
 then
-  report PASS "H30" "manifest writer: hostile ref (quotes/backslash/Unicode/slashes), empty optional, four product platform job conclusions (iOS removed by run 45347124889), independent-CodeQL marker, atomic rename, no temp leftovers, diagnostics written"
+  report PASS "H30" "manifest writer: hostile ref (quotes/backslash/Unicode/slashes), empty optional, four product platform job conclusions (iOS removed by run 45347124889; preflight removed by run 46255704023), independent-CodeQL marker, atomic rename, no temp leftovers, diagnostics written"
 else
   report FAIL "H30" "manifest writer fixture failed"
 fi
@@ -575,10 +580,12 @@ fi
   # classified failure + result_raw instead of destroying the manifest —
   # the collector must always get a manifest so the consolidated report
   # is always produced. The manifest must EXIST after this fixture.
+  # run 46255704023: the preflight names no longer exist on either side;
+  # the garbage-conclusion case ("green") moved to the windows row.
   RUN_ID=45678113841 RUN_ATTEMPT=1 COMMIT_SHA=bf50c8e5f6b1866c64a274f610fc3f7a6359d289 REF=refs/heads/main \
   EVENT=push REPO=r/x RUNNER_OS_LABEL=Linux STARTED_AT='' \
-  RESULT_PREFLIGHT=green RESULT_WINDOWS=success RESULT_LINUX=success RESULT_MACOS=abandoned RESULT_ANDROID=skipped \
-  DOWNLOAD_PREFLIGHT=success DOWNLOAD_WINDOWS=success DOWNLOAD_LINUX=success \
+  RESULT_WINDOWS=green RESULT_LINUX=success RESULT_MACOS=abandoned RESULT_ANDROID=skipped \
+  DOWNLOAD_WINDOWS=success DOWNLOAD_LINUX=success \
   DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success \
   python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m3/manifest.json >m3.out 2>&1; echo $? > m3.rc
   # Verify the recorded conclusions (run 45678113841 contract) while the
@@ -589,17 +596,19 @@ doc = json.load(open(os.path.join(sys.argv[1], "m3/manifest.json")))
 jobs = {j["name"]: j for j in doc["jobs"]}
 assert jobs["build-macos"]["result"] == "abandoned", jobs["build-macos"]
 assert "result_raw" not in jobs["build-macos"], "a known conclusion must not carry result_raw"
-pf = jobs["preflight"]
-assert pf["result"] == "failure" and pf["result_raw"] == "green", pf
-assert "conclusion-vocabulary contract" in pf["result_note"], pf
+# run 46255704023: the preflight job no longer exists; the garbage-conclusion
+# classification is pinned on the windows row instead.
+wf_job = jobs["build-windows"]
+assert wf_job["result"] == "failure" and wf_job["result_raw"] == "green", wf_job
+assert "conclusion-vocabulary contract" in wf_job["result_note"], wf_job
 assert os.path.getsize(os.path.join(sys.argv[1], "m3/manifest.json")) > 0
 print("M3-OK")
 PYM3
   echo $? > m3verify.rc
   # bad SHA -> rc 2 (a repository input defect, not GitHub vocabulary)
   RUN_ID=1 RUN_ATTEMPT=1 COMMIT_SHA=not-a-sha REF=refs/heads/main EVENT=push REPO=r/x \
-  RUNNER_OS_LABEL=Linux STARTED_AT='' RESULT_PREFLIGHT=success RESULT_WINDOWS=success \
-  RESULT_LINUX=success RESULT_MACOS=success RESULT_ANDROID=success DOWNLOAD_PREFLIGHT=success DOWNLOAD_WINDOWS=success \
+  RUNNER_OS_LABEL=Linux STARTED_AT='' RESULT_WINDOWS=success \
+  RESULT_LINUX=success RESULT_MACOS=success RESULT_ANDROID=success DOWNLOAD_WINDOWS=success \
   DOWNLOAD_LINUX=success DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success \
   python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m4/manifest.json >m4.out 2>&1; echo $? > m4.rc
 )

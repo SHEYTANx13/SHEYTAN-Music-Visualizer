@@ -274,6 +274,25 @@ PLIST
       # RUN 45297707372: the bundle executable must be the SHELL, not
       # the CLI authority (the CLI never opens a window).
       test -s dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/sheytan-music-visualizer-cli
+      # RUN 46255704023 repair (the hosted upload found NO file at
+      # dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip while every
+      # gate — including this one — was green): the gate previously
+      # verified the BUNDLE contents but never THE ZIP ITSELF, so a
+      # green gate could not prove the candidate exists. The gate now
+      # verifies the archive: existence, non-zero size, real zip
+      # integrity (unzip -t) and its byte size echoed into the log so
+      # the consolidated report carries the evidence. A green package
+      # gate can no longer exist without a verified candidate zip.
+      test -s dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip || {
+        echo "ERROR: candidate zip MISSING or EMPTY after packaging (dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip)"
+        exit 1
+      }
+      unzip -t dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip >/dev/null || {
+        echo "ERROR: candidate zip FAILED the integrity test (unzip -t); the archive is unusable"
+        exit 1
+      }
+      zip_bytes="$(wc -c < dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip)"
+      echo "candidate zip verified: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip (${zip_bytes} bytes, unzip -t PASS)"
     ' || fail_gate package-macos
   else
     skip_gate package-macos "executable build failed"

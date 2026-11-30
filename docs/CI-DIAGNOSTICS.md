@@ -97,10 +97,12 @@ Every executed gate writes `ci-logs/gate-results/<gate>.result.json` with
 the exact argv vector, working directory, UTC window, elapsed milliseconds,
 exit code, verdict, run/attempt/commit/platform identity and the raw log
 path. These records are the machine-readable source the collector
-reconciles against the GitHub job conclusions. The preflight
-static-workflow gate additionally writes
-`gate-results/static-workflow-validation.result.json` with the pinned tool
-versions, the documented ignore list and the negative-fixture outcome.
+reconciles against the GitHub job conclusions. (Run 46255704023: the
+hosted preflight job — which additionally wrote
+`gate-results/static-workflow-validation.result.json` with the pinned
+static-validator versions — was removed by explicit task order; the
+per-gate record contract above is unchanged and covers every gate the
+platform jobs execute.)
 
 ## Secret redaction
 
@@ -160,15 +162,18 @@ H30 fixture masked it by exporting the iOS names; the H33 fixture in
 asserts both directions, so adding/removing a platform without updating
 both sides fails locally.
 
-Emergency-fallback completeness (run 45455106994): the fallback step of
-collect-logs must pass ALL five platform conclusions to
-`emergency-report.sh` (`--result-preflight`, `--result-build-windows`,
-`--result-build-linux`, `--result-build-macos`, `--result-build-android`).
-The script intentionally invents no records for unpassed arguments, so a
-missing argument means a red lane with NO record in an emergency report —
-the "exit without specific explanations" class. Any new required gate
-must gain both a `RESULT_*` env row and a `--result-*` argument in the
-same change.
+Emergency-fallback completeness (run 45455106994; updated run
+46255704023): the fallback step of collect-logs must pass ALL platform
+conclusions to `emergency-report.sh` (`--result-build-windows`,
+`--result-build-linux`, `--result-build-macos`,
+`--result-build-android`). The hosted preflight job was removed by
+explicit task order, so its `--result-preflight` argument no longer has
+a caller (the script still accepts it for older manifests). The script
+intentionally invents no records for unpassed arguments, so a missing
+argument means a red lane with NO record in an emergency report — the
+"exit without specific explanations" class. Any new required gate must
+gain both a `RESULT_*` env row and a `--result-*` argument in the same
+change.
 
 macOS iconset contract (runs 45347124889 + 45455106994): iconutil
 requires the iconset CONTENT (the documented Apple table, exact
@@ -240,10 +245,12 @@ Contract (enforced at both enforcement points, pinned by fixtures):
    the missing-log-source classification (a lost runner can never have
    uploaded a log part). Genuinely invalid values ("green") remain a
    hard manifest error.
-3. Consequence contract: a runner loss or a red preflight can make the
-   RUN red (honest), but it can no longer blind the diagnostics chain.
-   The next hosted run with any red lane produces a REAL consolidated
-   report naming the failing job and its captured gate evidence.
+3. Consequence contract: a runner loss or a red required gate can make
+   the RUN red (honest), but it can no longer blind the diagnostics
+   chain. The next hosted run with any red lane produces a REAL
+   consolidated report naming the failing job and its captured gate
+   evidence. (Run 46255704023: the hosted preflight job no longer exists;
+   the same contract now covers the four platform jobs and collect-logs.)
 
 ## Failed gates are self-describing (run 45532045379)
 

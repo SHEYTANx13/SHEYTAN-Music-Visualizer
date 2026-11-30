@@ -28,8 +28,14 @@
 .brand-mark {
     font-weight: 600;
     font-size: 18px;
-    color: var(--c-accent-infernalRed);
     letter-spacing: 0.02em;
+    /* AAA polish (run 46255704023): the brand mark carries the ember
+       gradient of the visual identity (text-only decoration, low
+       glow weight, readable on every surface). */
+    background: linear-gradient(100deg, var(--c-accent-emberHighlight), var(--c-accent-infernalRed) 70%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
 }
 
 .brand-name {

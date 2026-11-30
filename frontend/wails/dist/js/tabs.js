@@ -4,16 +4,61 @@
  * Tabs render from /api/destinations (the canonical DestinationCatalog,
  * including honest empty states for unavailable destinations). Empty-
  * state text comes verbatim from the catalog — never invented here.
+ *
+ * Run 46255704023 (task: "add icons for each section", "add a brief
+ * summary of each tab when mouse or finger hover over it", "add touch
+ * friendly functionality"):
+ *   - every tab carries its section icon (js/icons.js, decorative);
+ *   - the catalog description becomes a styled tooltip on hover AND
+ *     keyboard focus AND a bounded long-press on touch (a native title
+ *     alone is neither visible on touch nor stylable; the tooltip text
+ *     is the catalog description verbatim — nothing invented);
+ *   - tab targets meet the product touch baseline (44px min height,
+ *     comfortable padding) with an explicit pressed state.
  */
 
 import { fetchJSON, setStatus } from "./api.js";
 import { $, clearNode, setText } from "./dom.js";
 import { state } from "./state.js";
+import { iconSVG } from "./icons.js";
 
 export async function loadDestinations() {
     const data = await fetchJSON("/api/destinations");
     state.destinations = data.destinations || [];
     renderTabs();
+}
+
+/* showTip / hideTip drive the styled tab tooltip. Hover and focus are
+ * pure CSS; the long-press below serves touch, where neither exists.
+ * The tooltip is removed from the DOM on scroll so it can never stick
+ * to the wrong tab after the strip pans under the finger. */
+function showTip(btn) {
+    for (const other of document.querySelectorAll(".tab.tip-show")) {
+        if (other !== btn) other.classList.remove("tip-show");
+    }
+    btn.classList.add("tip-show");
+}
+function hideTip(btn) {
+    if (btn) btn.classList.remove("tip-show");
+    else for (const other of document.querySelectorAll(".tab.tip-show")) other.classList.remove("tip-show");
+}
+
+function wireTouchTip(btn) {
+    let timer = 0;
+    btn.addEventListener("pointerdown", (ev) => {
+        if (ev.pointerType === "mouse") return;
+        clearTimeout(timer);
+        timer = setTimeout(() => showTip(btn), 450);
+    });
+    const clear = () => {
+        clearTimeout(timer);
+    };
+    btn.addEventListener("pointerup", clear);
+    btn.addEventListener("pointercancel", clear);
+    btn.addEventListener("pointerleave", () => {
+        clear();
+        hideTip(btn);
+    });
 }
 
 export function renderTabs() {
@@ -25,12 +70,26 @@ export function renderTabs() {
         btn.type = "button";
         btn.className = "tab";
         btn.dataset.dest = String(dest.id);
-        btn.textContent = String(dest.title);
-        if (!dest.available) btn.classList.add("tab-unavailable");
-        btn.title = dest.available
+        const tip = dest.available
             ? String(dest.description || "")
             : String(dest.emptyState || dest.description || "");
-        btn.addEventListener("click", () => activateTab(String(dest.id)));
+        if (tip) {
+            btn.dataset.tip = tip;
+            btn.setAttribute("aria-label", `${dest.title}. ${tip}`);
+        } else {
+            btn.setAttribute("aria-label", String(dest.title));
+        }
+        btn.appendChild(iconSVG(dest.id));
+        const label = document.createElement("span");
+        label.className = "tab-label";
+        label.textContent = String(dest.title);
+        btn.appendChild(label);
+        if (!dest.available) btn.classList.add("tab-unavailable");
+        btn.addEventListener("click", () => {
+            hideTip();
+            activateTab(String(dest.id));
+        });
+        wireTouchTip(btn);
         strip.appendChild(btn);
     }
     // Empty-state text for unavailable destinations comes verbatim from
@@ -53,11 +112,21 @@ export function renderTabs() {
 export function activateTab(destID, options) {
     const strip = $("tabstrip");
     if (!strip) return;
+    hideTip();
     for (const btn of strip.querySelectorAll(".tab")) {
         btn.classList.toggle("active", btn.dataset.dest === destID);
     }
     for (const pane of document.querySelectorAll(".pane")) {
-        pane.hidden = pane.dataset.dest !== destID;
+        const willShow = pane.dataset.dest === destID;
+        if (willShow && pane.hidden) {
+            // Re-arm the pane-enter animation for every visit, not
+            // just the first (bounded, transform-only: no layout
+            // thrash; reduced-motion rules kill it globally).
+            pane.classList.remove("pane-enter");
+            void pane.offsetWidth;
+            pane.classList.add("pane-enter");
+        }
+        pane.hidden = !willShow;
     }
     if (!options || !options.keepActive) {
         setStatus(`viewing ${destID}`);

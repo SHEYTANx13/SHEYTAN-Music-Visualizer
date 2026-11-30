@@ -82,20 +82,21 @@ SHA_RE = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 # manifest, so the collector refused (rc=2), the emergency fallback ran and
 # collect-logs went red with "run manifest MISSING: the manifest step did
 # not create it" (the run-42376176493 signature). iOS is not a live target;
-# these tuples now match the five live platforms. The env-parity contract is
+# these tuples now match the live platforms. Run 46255704023 update: the
+# hosted preflight job was removed by explicit task order, so
+# RESULT_PREFLIGHT / DOWNLOAD_PREFLIGHT are no longer passed by build.yml
+# and are no longer required here. The env-parity contract is
 # enforced structurally by the fixture in scripts/ci/tests/test-ci-plumbing.sh
 # (it parses build.yml's manifest-step env block and asserts BOTH directions:
 # every name build.yml passes is required here, and every required name is
 # passed there), so a future job addition/removal can never desync again.
 REQUIRED_CALLER_RESULTS = (
-    "RESULT_PREFLIGHT",
     "RESULT_WINDOWS",
     "RESULT_LINUX",
     "RESULT_MACOS",
     "RESULT_ANDROID",
 )
 REQUIRED_CALLER_DOWNLOADS = (
-    "DOWNLOAD_PREFLIGHT",
     "DOWNLOAD_WINDOWS",
     "DOWNLOAD_LINUX",
     "DOWNLOAD_MACOS",
@@ -180,7 +181,6 @@ def build_caller_manifest() -> dict:
     downloads = {name: checked_outcome(name) for name in REQUIRED_CALLER_DOWNLOADS}
 
     artifacts = {
-        "preflight": f"preflight-logs-part-attempt{attempt}",
         "windows": f"windows-logs-part-attempt{attempt}",
         "linux": f"linux-logs-part-attempt{attempt}",
         "macos": f"macos-logs-part-attempt{attempt}",
@@ -212,22 +212,12 @@ def build_caller_manifest() -> dict:
             ),
         },
         "downloads": [
-            {"artifact": artifacts["preflight"], "outcome": downloads["DOWNLOAD_PREFLIGHT"]},
             {"artifact": artifacts["windows"], "outcome": downloads["DOWNLOAD_WINDOWS"]},
             {"artifact": artifacts["linux"], "outcome": downloads["DOWNLOAD_LINUX"]},
             {"artifact": artifacts["macos"], "outcome": downloads["DOWNLOAD_MACOS"]},
             {"artifact": artifacts["android"], "outcome": downloads["DOWNLOAD_ANDROID"]},
         ],
         "jobs": [
-            {
-                "name": "preflight",
-                "kind": "workflow-job",
-                "result": results["RESULT_PREFLIGHT"],
-                "result_basis": "needs.preflight.result (workflow conclusion)",
-                "artifact": artifacts["preflight"],
-                "required": True,
-                **_raw_fields(raws, notes, "RESULT_PREFLIGHT"),
-            },
             {
                 "name": "build-windows",
                 "kind": "workflow-job",

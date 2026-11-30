@@ -37,6 +37,22 @@ runtime memory, goroutines, OS threads, GC pause averages. Machine
 facts that do not change (CPU model, total RAM, OS version) stay in
 Settings → System profile. Nothing here samples in the background.
 
+## Freeing space inside the app (storage cleaner)
+
+Diagnostics → **Storage cleaner** measures the app-owned housekeeping
+directories on demand (render cache, temporary files, rotated log
+generations, crash reports) and cleans them on an explicit two-step
+confirmation — first press arms the button and says exactly what will
+be removed, second press runs the clean, and the button auto-disarms
+after eight seconds so an armed button never surprises anyone. The
+clean empties the CONTENTS of those directories and keeps the
+directories themselves. Your projects and exported music videos are
+structurally not cleanable — they are never part of the target set, by
+construction in the Go core (`internal/maintenance`). A per-entry
+failure (a file locked by another process, a permission denial) is
+reported with its exact path instead of being silently swallowed, and
+the post-clean scan shows the honest remaining sizes.
+
 ## Using your own graphics in your music videos
 
 Library → **Your assets** imports your own PNG/JPEG/GIF/WebP files

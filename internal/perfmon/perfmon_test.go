@@ -104,6 +104,62 @@ func TestGCStatsShape(t *testing.T) {
 	}
 }
 
+// TestMonitorDeltaCoarseClock pins the run-46255704023 repair: on a
+// coarse OS clock (Windows ~0.5 ms monotonic resolution per the
+// official time package documentation), the second sample's wall read
+// can land on the SAME tick as the previous sample. Sample must wait a
+// bounded number of reads for the clock to advance so the delta is
+// computed from a REAL window — never skipped, never faked.
+func TestMonitorDeltaCoarseClock(t *testing.T) {
+	m := NewMonitor()
+	calls := 0
+	m.nowCPUFn = func() (float64, string, bool) { return 0, "test-clock", true }
+	m.nowFn = func() time.Time {
+		calls++
+		// Windows-like coarse tick: the first three reads return the
+		// SAME instant, then the clock advances by one tick (0.5 ms).
+		if calls <= 3 {
+			return time.Unix(0, 0)
+		}
+		return time.Unix(0, 0).Add(time.Duration(calls-3) * 500 * time.Microsecond)
+	}
+
+	if s := m.Sample(); s.CPUPercent != nil {
+		t.Fatalf("first sample must be the baseline")
+	}
+	// The second sample's first wall reads land on the stale tick, then
+	// the tick advances — exactly the hosted-Windows signature.
+	s2 := m.Sample()
+	if s2.CPUPercent == nil {
+		t.Fatalf("a coarse clock must not break the second sample: %s", s2.CPUNote)
+	}
+	if s2.SampleEvery <= 0 {
+		t.Fatalf("the measured window must be recorded, got %v", s2.SampleEvery)
+	}
+}
+
+// TestMonitorFrozenClock proves the honest boundary of the advance
+// wait: a clock that NEVER advances (stub/frozen) must terminate
+// (bounded reads), report no fabricated delta, and carry the exact
+// too-small-window reason.
+func TestMonitorFrozenClock(t *testing.T) {
+	m := NewMonitor()
+	frozen := time.Unix(0, 0)
+	m.nowCPUFn = func() (float64, string, bool) { return 0, "test-clock", true }
+	m.nowFn = func() time.Time { return frozen }
+
+	if s := m.Sample(); s.CPUPercent != nil {
+		t.Fatalf("first sample must be the baseline")
+	}
+	s2 := m.Sample()
+	if s2.CPUPercent != nil {
+		t.Fatalf("a frozen clock must never produce a fabricated delta")
+	}
+	if s2.CPUNote == "" {
+		t.Fatalf("the honest too-small-window reason must be present")
+	}
+}
+
 func isInfOrNaN(f float64) bool {
 	return f != f || f > 1e308 || f < -1e308
 }

@@ -28,6 +28,8 @@ import { refreshLogTail, wireRuntimeSurfaces } from "./runtime.js";
 import { exportNeedsPolling, loadExportStatus, wireExportControls } from "./exportpane.js";
 import { wireButtons, wireIntensityOptions, wireApplyPresetButtons } from "./commands.js";
 import { wireDragScroll } from "./drag.js";
+import { drawMusicVideoCanvas } from "./canvas.js";
+import { wireMaintenance } from "./maintenance.js";
 
 export async function loadAll() {
     showBootSkeletons();
@@ -57,6 +59,7 @@ export async function loadAll() {
         ]);
         hideBootSkeletons();
         markAPIHealthy();
+        drawMusicVideoCanvas();
         setStatus("all surfaces refreshed");
     } catch (err) {
         hideBootSkeletons();
@@ -102,6 +105,10 @@ export function startTransportPolling() {
             // Export progress lands while a job can be running (and one
             // extra beat after a completion so the result row appears).
             if (exportNeedsPolling()) await loadExportStatus();
+            // The music video canvas redraws from the refreshed evidence
+            // (transport playhead, DNA bands, world plan). Draw-only on
+            // data change: no animation loop, no per-frame cost.
+            drawMusicVideoCanvas();
         } catch (err) {
             showAPIError(err.message);
         }
@@ -116,6 +123,7 @@ export function boot() {
     wireExportControls();
     wireMediaTools();
     wireAssets();
+    wireMaintenance();
     wireRuntimeSurfaces();
     wireGlobalErrorSurface();
     wirePollingRecovery();

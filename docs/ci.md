@@ -90,7 +90,7 @@ AVAILABLE` in hosted CI), `ui_layout_matrix`, `crash_fault_injection`,
 
 | Gate | Command (Linux form) | Owner |
 |---|---|---|
-| gofmt / mod tidy -diff / mod verify | `gofmt -l .` / `go mod tidy -diff` / `go mod verify` | both platform jobs + preflight |
+| gofmt / mod tidy -diff / mod verify | `gofmt -l .` / `go mod tidy -diff` / `go mod verify` | both platform jobs (run 46255704023: the hosted preflight job was removed by explicit task order, taking its duplicate run of these gates with it) |
 | default unit suite | `go test -tags goffi_static -skip '^TestPaletteReachesGPUShader$' ./...` | both platform jobs |
 | vet / package build | `go vet -tags goffi_static ./...` / `go build -tags goffi_static ./...` | both platform jobs |
 | desktop EXE + `--version` / `--self-check` | built with injected metadata; commit must match `github.sha` | both platform jobs |
@@ -171,15 +171,30 @@ that fails its own checks is never uploaded. Per-job log-part artifacts
 are internal collector inputs, deleted only after the consolidated report
 upload is verified.
 
+The final product artifacts (the four platform packages) are published by
+`publish-products` — the single workflow-wide publisher. Platform jobs
+upload only internal `*-candidate-attemptN` artifacts; the final public
+names are attached in exactly one place:
+
+| Final artifact | Published from | Note |
+|---|---|---|
+| `SHEYTAN-Music-Visualizer-windows-x64.zip` | Windows candidate | re-validated by `scripts/ci/validate-candidates.py` before publication |
+| `SHEYTAN-Music-Visualizer-linux-x64.tar.gz` | Linux candidate | same re-validation |
+| `SHEYTAN-Music-Visualizer-macos-arm64.app.zip` | macOS candidate (unsigned TEST build) | same re-validation |
+| `SHEYTAN-Music-Visualizer-android-arm64.apk` | Android candidate | same re-validation |
+| `SHEYTAN-Music-Visualizer-all-logs.txt` | collect-logs | plain text, direct upload (`archive: false`), no ZIP wrapper |
+
 There is no raw EXE, no staged-folder archive and no "recovery" variant
 anywhere in the artifact list (the run-42921967187 recovery path was
 retired in the run-42939743766 repair). Package upload decisions come from
 `ci-logs/package-status-windows.json` / `package-status-linux.json`, never
 from file existence alone.
 
-## Job verdicts and the final gate (run 43541087097)
+## Job verdicts and the final gate (run 43541087097; updated run 46255704023)
 
-The workflow separates EVIDENCE COLLECTION from the OVERALL VERDICT:
+The workflow separates EVIDENCE COLLECTION from the OVERALL VERDICT and
+the PUBLICATION (run 46255704023: publish-products is the VERY LAST job,
+in file order and execution order):
 
 - `collect-logs` concludes on COLLECTION health only: green when the
   consolidated report was produced, validated and uploaded (collector
@@ -187,12 +202,22 @@ The workflow separates EVIDENCE COLLECTION from the OVERALL VERDICT:
   failed); red when the collection itself is incomplete (exit 1) or the
   collector hard-failed (exit 2) or the emergency fallback/cleanup
   guarantees were not met.
-- `final-verdict` (needs preflight, build-windows, build-linux,
-  collect-logs — run 43612608237 moved CodeQL to an independent workflow,
-  collect-logs; `always() && !cancelled()`) is the ONE user-facing gate
-  that fails closed when any required job did not succeed, naming each
-  failed job and pointing at the consolidated report. An upstream test
-  failure therefore shows as: the failing build job red, collect-logs
+- `final-verdict` (needs build-windows, build-linux, build-macos,
+  build-android, collect-logs; `always() && !cancelled()`) is the ONE
+  user-facing gate that fails closed when any required job did not
+  succeed, naming each failed job and pointing at the consolidated
+  report. The hosted preflight job was removed by the run-46255704023
+  task order; CodeQL moved to an independent workflow in run
+  43612608237.
+- `publish-products` (the VERY LAST job) runs only when every required
+evidence job AND the verdict succeeded. It downloads the internal
+candidates, re-validates all four, attaches the final names and then
+deletes every temporary artifact (the former cleanup-internal job moved
+here as its post-publication step). A red run never publishes a product
+artifact; on a red run the internal candidate artifacts remain visible
+as evidence (documented delta from the former separate cleanup job).
+An upstream test failure therefore shows as: the failing build job red,
+collect-logs
 green (the evidence was collected), final-verdict red — never as a
 seemingly broken collector.
 
@@ -202,23 +227,20 @@ seemingly broken collector.
   `persist-credentials: false` on checkout.
 - Least-privilege job permissions (build jobs: read-only; CodeQL:
   `security-events: write` only; collector: `actions: write` solely for
-  temporary-artifact cleanup).
-- Preflight runs **pinned** static validators: `actionlint` v1.7.12
-  (checksum-verified) and `zizmor` 1.32.0 — installed through the
-  SHA-pinned `astral-sh/setup-uv` action and audited in ONE isolated
-  `uvx --from zizmor==1.32.0` environment that is verified for version
-  before the audit (the run-42939743766 interpreter-mismatch defect is
-  structurally impossible now), failing the run on any finding at low
-  severity or above. THREE narrowly-scoped actionlint compatibility
-  ignores (documented schema staleness for `queue:`, the documented
-  `github.run_started_at` context property, and the `$/` self-repository
-  reusable-workflow call that zizmor requires but actionlint 1.7.12 does
-  not parse yet — upstream issue #711, no newer verified release) are
-  ignored by exact message, each with its official reference next to it.
-  A negative fixture proves actionlint rejects a deliberately invalid
-  workflow, so a broken install can never masquerade as a clean scan.
-  Online zizmor audits are disabled (deterministic local audits only) —
-  a documented limitation, not a suppressed finding class.
+  temporary-artifact cleanup; publisher: `actions: write` solely for the
+  post-publication temporary-artifact cleanup).
+- Static workflow validation (`actionlint` v1.7.12 + `zizmor` 1.32.0,
+  both pinned and checksum/version-verified through the SHA-pinned
+  `astral-sh/setup-uv` action, with THREE narrowly-scoped actionlint
+  compatibility ignores — documented schema staleness for `queue:`, the
+  documented `github.run_started_at` context property, and the `$/`
+  self-repository reusable-workflow call that zizmor requires but
+  actionlint 1.7.12 does not parse yet — upstream issue #711, no newer
+  verified release): run 46255704023 removed the hosted preflight job by
+  explicit task order, so this validation is no longer a hosted gate;
+  the pinned toolchain and its negative fixture remain the local
+  enforcement (a broken workflow still fails the YAML parse gate inside
+  every platform job at checkout+bootstrap).
 - `govulncheck ./...` remains a required Linux gate.
 - `.github/dependabot.yml` tracks Go modules and GitHub Actions weekly.
 - CodeQL analyzes Go with

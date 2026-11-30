@@ -18,21 +18,25 @@ name: build
 # scripts/ci/tests/test-expression-syntax.sh reparses every workflow
 # with a real YAML parser, rejects any `if:` value containing a `${`
 # that is not `${{`, and negative-proves the three historical malformed
-# strings; the preflight job runs that gate on every push so the defect
-# class cannot return silently.
+# strings (run 46255704023: the hosted preflight job that ran this gate
+# on every push was removed by explicit task order; the fixture remains
+# the local/regression enforcement of the same defect class).
 #
-# DAG contract (repaired for run 42026322748; CodeQL made independent for
-# run 43612608237): preflight, build-windows and build-linux are
-# INDEPENDENT evidence-producing jobs. None of them declares a success-only
-# `needs:` on another, so a failed
-# preflight can never again suppress the Windows/Linux builds (run
-# 42026322748 skipped both platform builds because of `needs: preflight`).
-# Only collect-logs depends on all evidence-producing jobs, with
-# `if: always() && !cancelled()`, so it consolidates evidence after any
-# combination of success/failure/skipped conclusions. A failed gate inside a
-# platform job does not suppress later independent gates (the gate runners
-# accumulate statuses and fail once at the end); a final aggregate gate keeps
-# the workflow red when a required job failed. More logs never mask errors.
+# DAG contract (run 46255704023 update): build-windows, build-linux,
+# build-macos and build-android are INDEPENDENT evidence-producing jobs;
+# none declares a success-only `needs:` on another, so one failed lane can
+# never suppress another (run 42026322748's `needs: preflight` class stays
+# structurally impossible: the hosted preflight job was removed by explicit
+# task order). collect-logs depends on all evidence-producing jobs with
+# `if: always()`, so it consolidates evidence after any combination of
+# success/failure/skipped conclusions. final-verdict fails closed unless
+# every required evidence job succeeded. publish-products is the VERY LAST
+# job (file order and execution order, run 46255704023 task): it runs only
+# after the verdict is green, publishes the four final product artifacts and
+# then removes every temporary artifact. A failed gate inside a platform
+# job does not suppress later independent gates (the gate runners accumulate
+# statuses and fail once at the end); the aggregate gates keep the workflow
+# red when a required job failed. More logs never mask errors.
 #
 # Bootstrap contract (fixes the run's primary root cause): every
 # evidence-producing job runs scripts/ci/bootstrap-logs.sh (bash) or
@@ -86,387 +90,6 @@ permissions:
   contents: read
 
 jobs:
-  preflight:
-    # Cheap validation/metadata step. It must NOT repeat the expensive
-    # work of the platform jobs: no native package setup, no tests, no
-    # package builds — those run exactly once in build-linux and
-    # build-windows.
-    name: preflight (ubuntu-26.04)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # BOOTSTRAP FIRST (run 42026322748 root cause): the log directory
-      # layout and a non-empty bootstrap.log exist before ANY redirection
-      # into ci-logs/, so this job can never again fail because tee could
-      # not open its destination, and the always() upload always has a file.
-      - name: Bootstrap CI log directories (guaranteed evidence)
-        run: bash scripts/ci/bootstrap-logs.sh
-
-      # Cache policy (run 41915116613 class: concurrent setup-go jobs
-      # fighting over one identical cache key / cache reservation):
-      # exactly ONE Linux job (build-linux) saves the Go build cache
-      # for this OS. preflight, CodeQL and collect-logs run with
-      # caching DISABLED so they can never write or reserve the same
-      # key. build-windows saves under a different runner OS key.
-      - name: Setup Go (go.mod toolchain is the version authority)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-
-      # Run 44462492262 repair: build the canonical capture-time sanitizer
-      # (cmd/cisanitize, package internal/asciilog) and export it for every
-      # later step. The ASCII log contract is implemented at capture time
-      # by this binary (or the scripts/ci/sanitize_bytes.py bootstrap
-      # fallback resolved by scripts/ci/capture.sh) and NEVER by sed: the
-      # former GNU-sed byte-class filter rejected BSD sed ("RE error:
-      # invalid character range") and broke the macOS capture with empty
-      # JOB/STEP/COMMAND records and exit codes 1/141.
-      - name: Build sanitizer tool
-        run: |
-          set -Eeuo pipefail
-          CI_BIN="$PWD/.ci-bin"
-          mkdir -p "$CI_BIN"
-          go build -o "$CI_BIN/cisanitize" ./cmd/cisanitize
-          echo "CI_BIN=$CI_BIN" >> "$GITHUB_ENV"
-          echo "CI_SANITIZER_BIN=$CI_BIN/cisanitize" >> "$GITHUB_ENV"
-          echo "$CI_BIN" >> "$GITHUB_PATH"
-          # End-to-end smoke: the tool must clamp separator runs and
-          # redact a token before any producer depends on it.
-          smoke="$(printf 'hello===world\nghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefgh\n' | "$CI_BIN/cisanitize")"
-          if [ "$smoke" != "hello==world"$'\n'"REDACTED" ]; then
-            echo "ERROR: cisanitize smoke test failed (got: $smoke)"
-            exit 1
-          fi
-          echo "cisanitize built and smoke-tested: $CI_BIN/cisanitize"
-
-      # Runner-image capture with exact pipeline status handling: the
-      # bootstrap guarantees the destination directory, informational
-      # lookups are guarded, and the ORIGINAL pipeline status (not tee's)
-      # decides the step result via PIPESTATUS.
-      - name: Record runner image (migration evidence)
-        run: |
-          set -Eeuo pipefail
-          {
-            echo "[section] OS image"
-            grep PRETTY_NAME /etc/os-release || echo "PRETTY_NAME: not present in /etc/os-release"
-            uname -srm
-            echo "[section] runner identity (allowlisted, non-secret context only)"
-            echo "runner_os=${RUNNER_OS:-unknown} runner_name=${RUNNER_NAME:-unknown}"
-            echo "image_os=${ImageOS:-unknown} image_version=${ImageVersion:-unknown}"
-            echo "job=${GITHUB_JOB:-unknown} run_id=${GITHUB_RUN_ID:-unknown} attempt=${GITHUB_RUN_ATTEMPT:-unknown}"
-            echo "[section] toolchain identity"
-            go version || echo "ERROR: go not found on PATH (evidence failure)"
-            echo "GOOS=$(go env GOOS 2>/dev/null || echo '?') GOARCH=$(go env GOARCH 2>/dev/null || echo '?') CGO_ENABLED=$(go env CGO_ENABLED 2>/dev/null || echo '?') GOTOOLCHAIN=$(go env GOTOOLCHAIN 2>/dev/null || echo '?')"
-            gcc --version | head -1 || echo "ERROR: gcc not found on PATH"
-            pkg-config --version || echo "ERROR: pkg-config not found on PATH"
-            date -u '+captured_utc=%Y-%m-%dT%H:%M:%SZ'
-          } | "$CI_BIN/cisanitize" | tee ci-logs/runner-image.log
-          st=${PIPESTATUS[0]}
-          if [ "$st" -ne 0 ]; then
-            echo "ERROR: runner-image capture pipeline failed with status $st (see ci-logs/runner-image.log)"
-          fi
-          exit "$st"
-
-      # Python CI helpers must compile with warnings promoted to errors.
-      # Run 43612608237: the preflight log showed `SyntaxWarning: "\." is
-      # an invalid escape sequence` from an inline python3 -c string in
-      # this workflow (the escape sequences lived in the actionlint-ignore
-      # text); the record writer is now scripts/ci/record-gate-result.py
-      # and every scripts/ci/*.py helper is compiled under
-      # -W error::SyntaxWarning here. An invalid escape or any other
-      # SyntaxWarning fails this step — never ignored or suppressed.
-      - name: Python CI helper syntax check (warnings are errors)
-        if: ${{ always() && !cancelled() }}
-        run: |
-          set -Eeuo pipefail
-          rc=0
-          for f in scripts/ci/*.py scripts/ci/tests/*.py; do
-            [ -e "$f" ] || continue
-            python3 -W error::SyntaxWarning -m py_compile "$f" \
-              || { echo "ERROR: python helper failed warnings-as-errors compile: $f"; rc=1; }
-          done
-          # The gate-record helper must also run end-to-end against a
-          # synthetic invocation (proves the CLI contract preflight relies on).
-          if ! python3 scripts/ci/record-gate-result.py \
-              --out /tmp/record-gate-result-fixture.json \
-              --run-id 43612608237 --attempt 1 \
-              --commit 1acc90b044e4bc46c9dd5ee441a4a3e9cbf1c705 \
-              --started 2026-11-14T00:00:00Z --ended 2026-11-14T00:01:00Z \
-              --actionlint-exit 0 --zizmor-exit 0 --fixture-failed 0 >/tmp/record-gate-result-fixture.out; then
-            echo "ERROR: record-gate-result.py self-test failed"
-            rc=1
-          fi
-          grep -q '"verdict": "PASS"' /tmp/record-gate-result-fixture.json || rc=1
-          rm -f /tmp/record-gate-result-fixture.json /tmp/record-gate-result-fixture.out
-          exit "$rc"
-
-      # Static fixture for the final-verdict expression repair (run
-      # 43612608237 red gate): no workflow may interpolate a dynamic shell
-      # variable as a needs[] map key, and every looped gate must have a
-      # literal needs.<name>.result case branch. The detector is
-      # negative-proven against the historical broken pattern inside the
-      # test itself.
-      - name: Verdict-expression fixture (needs map-key type repair)
-        if: ${{ always() && !cancelled() }}
-        run: |
-          set -Eeuo pipefail
-          bash scripts/ci/tests/test-verdict-expression.sh
-
-      # Run 44449832903 repair gate: reparse every workflow with a real
-      # YAML parser and reject the malformed single-brace `${ ... }`
-      # expression form that made that hosted run fail to parse (zero
-      # jobs ran). Negative-proven against the three historical
-      # annotation strings; see scripts/ci/tests/test-expression-syntax.sh.
-      - name: Workflow expression syntax and YAML parse gate (run 44449832903 repair)
-        if: ${{ always() && !cancelled() }}
-        run: |
-          set -Eeuo pipefail
-          bash scripts/ci/tests/test-expression-syntax.sh
-
-      # Run 44462492262 repair (§6g): the sanitizer pipeline must be
-      # portable across GNU and BSD userlands. The fixture builds the Go
-      # sanitizer, proves byte-identical output with the python bootstrap
-      # fallback, exercises the live ci_capture contract (exit code and
-      # gate record) and asserts scripts/ci/capture.sh never invokes sed
-      # (the GNU-sed byte classes were the macOS capture killer).
-      - name: Sanitizer portability regression
-        if: ${{ always() && !cancelled() }}
-        run: |
-          set -Eeuo pipefail
-          bash scripts/ci/tests/test-sanitizer-portable.sh
-
-      # Independent static gates. !cancelled() (not the default success
-      # condition) so the gofmt/tidy/verify gates still run even if the
-      # runner-image capture or setup-go failed — each gate is attempted
-      # and reported separately by the gate runner; missing tools are
-      # recorded as honest failures with their real exit codes.
-      - name: Fyne removal gate (production source must stay Fyne-free)
-        run: |
-          set -Eeuo pipefail
-          bash scripts/ci/check-no-fyne.sh 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/no-fyne-gate.log
-          exit "${PIPESTATUS[0]}"
-
-      - name: Preflight gates (gofmt, tidy -diff, mod verify, docs consistency)
-        if: ${{ always() && !cancelled() }}
-        run: |
-          set -Eeuo pipefail
-          bash scripts/ci/bootstrap-logs.sh >/dev/null
-          rc=0
-          bash scripts/build/build-linux.sh --mode preflight 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/preflight-build.log || rc=${PIPESTATUS[0]}
-          # Documentation consistency (run 42939743766 §7): canonical
-          # artifact names match the workflow, local doc links resolve,
-          # and no obsolete artifact names/tool versions remain in the
-          # current doc text. Deterministic, no network.
-          if bash scripts/ci/tests/test-docs-consistency.sh 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/docs-consistency.log; then
-            printf 'docs-consistency: PASS\n' | "$CI_BIN/cisanitize" >> ci-logs/preflight-build.log
-          else
-            printf 'docs-consistency: FAIL\n' | "$CI_BIN/cisanitize" >> ci-logs/preflight-build.log
-            rc=1
-          fi
-          exit "$rc"
-
-      # Static workflow validation (run-42921967187 §6.D, repaired for run
-      # 42939743766 §3.1/§3.2): actionlint and zizmor at PINNED versions
-      # with verified upstream checksums — never mutable "latest".
-      #
-      # zizmor runs in ONE isolated, pinned uvx environment
-      # (zizmor==1.32.0). The version check and the audit use the SAME
-      # `uvx --from zizmor==1.32.0` invocation, so the interpreter that
-      # reports the version is the interpreter that runs the audit. The
-      # run-42939743766 defect — `pip install` into one environment while
-      # `/usr/bin/python3 -m zizmor` ran in another ("No module named
-      # zizmor") — is structurally impossible here: no system interpreter
-      # is invoked, and a failed install/version/audit step fails the gate.
-      #
-      # RUN 46121470729 repair (the second consecutive hosted red of this
-      # gate): the audit previously ran ONLINE with the job token. Online
-      # mode activates zizmor's API-dependent audit units
-      # (known-vulnerable-actions, ref-confusion, stale-action-refs,
-      # ref-version-mismatch; degraded archived-uses/typosquat-uses), so
-      # the gate's verdict depended on live GitHub API/advisory state and
-      # its output was never captured in this repository. The audit is
-      # back to the DOCUMENTED deterministic contract (--offline), which
-      # is verified clean at the exact pinned version with the exact
-      # flags (6 ignored, 18 suppressed template-injection findings below
-      # threshold on trusted steps.* outputs). The honest trade-off —
-      # the four online-only audit units are NOT exercised by this gate —
-      # is recorded here and in docs/CI-DIAGNOSTICS.md; offline is the
-      # deterministic, reproducible verdict this gate exists to give.
-      #
-      # The TWO actionlint -ignore patterns are narrowly scoped to
-      # documented compatibility exceptions, each with its official
-      # reference and a one-line reason — no whole audit class is
-      # suppressed. (A third ignore — the `$/` self-repository reusable
-      # workflow call — was REMOVED in run 43612608237 when CodeQL became
-      # an independent workflow and the call disappeared from this file.)
-      #  1. `queue:` under concurrency is valid per the GitHub workflow
-      #     syntax docs
-      #     (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency);
-      #     pinned actionlint 1.7.12 predates it (proven by hosted run
-      #     42921967187).
-      #  2. `github.run_started_at` is a documented GitHub context property
-      #     (https://docs.github.com/en/actions/reference/workflows-and-actions/context#github-context).
-      # Every other actionlint finding and every zizmor low+ finding fails
-      # this step. A NEGATIVE FIXTURE proves actionlint actually detects a
-      # broken workflow, so an install failure or silent no-op can never
-      # masquerade as a clean scan (run 42939743766 §3.2).
-      # uv is installed through astral-sh/setup-uv pinned to its verified
-      # upstream v10.4.0 commit (full 40-char SHA; reviewed release). uvx
-      # then runs zizmor==1.32.0 in ONE isolated cached environment that
-      # is used for BOTH the version check and the audit (§3.1). The
-      # audit runs OFFLINE (deterministic; run-46121470729 repair): no
-      # GITHUB_TOKEN is consumed and no API-dependent audit unit runs,
-      # so the verdict never depends on live API/advisory state.
-      - name: Install pinned uv (for the isolated zizmor environment)
-        if: ${{ always() && !cancelled() }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: '0.9.9'
-          enable-cache: false
-
-      - name: Static workflow validation (actionlint + zizmor, pinned, fixture-proven)
-        if: ${{ always() && !cancelled() }}
-        run: |
-          set -Eeuo pipefail
-          mkdir -p ci-logs bin-tools gate-results
-          start_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-          # Run 45182658992 repair: every sub-gate error line below used to
-          # be printed ONLY to the step log, so a hosted sub-gate failure
-          # left the consolidated diagnostics with a bare "step conclusion
-          # failure" and no origin (the observed preflight signature of
-          # runs 45097038674 and 45182658992). emit_error keeps the step
-          # log line AND appends the same ASCII line to
-          # ci-logs/static-validation-errors.log, which travels with the
-          # preflight log part into the consolidated report.
-          SV_ERRLOG=ci-logs/static-validation-errors.log
-          : > "$SV_ERRLOG"
-          emit_error() { printf '%s\n' "$*"; printf '%s\n' "$*" >> "$SV_ERRLOG"; }
-          {
-            echo "[section] actionlint v1.7.12 (pinned, checksum-verified)"
-            curl -fsSL -o bin-tools/actionlint.tgz \
-              https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-            echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  bin-tools/actionlint.tgz" | sha256sum -c -
-            tar -xzf bin-tools/actionlint.tgz -C bin-tools actionlint
-            bin-tools/actionlint --version | head -1
-            echo "[section] uv/uvx identity (installed by the SHA-pinned setup-uv action above)"
-            command -v uvx >/dev/null 2>&1 || { echo "ERROR: uvx not on PATH after setup-uv"; exit 1; }
-            uvx --version | "$CI_BIN/cisanitize" | tee ci-logs/uv-version.txt
-            UVX_PATH="$(command -v uvx)"
-            echo "uvx executable path: $UVX_PATH"
-            echo "[section] zizmor 1.32.0 version check (SAME isolated uvx environment as the audit)"
-            uvx --from 'zizmor==1.32.0' zizmor --version | "$CI_BIN/cisanitize" | tee ci-logs/zizmor-version.txt
-            grep -q '^zizmor 1\.32\.0$' ci-logs/zizmor-version.txt || { echo "ERROR: pinned zizmor version verification failed"; exit 1; }
-          } 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/workflow-static-tools.log
-          st=${PIPESTATUS[0]}
-          if [ "$st" -ne 0 ]; then
-            emit_error "ERROR: static-tool installation/version verification failed (exit $st)"
-            exit "$st"
-          fi
-
-          # actionlint scan (raw log kept even when empty)
-          rc=0
-          bin-tools/actionlint \
-            -ignore 'unexpected key "queue" for "concurrency" section' \
-            -ignore 'property "run_started_at" is not defined' \
-            2>&1 | "$CI_BIN/cisanitize" > ci-logs/actionlint.log || rc=$?
-          cat ci-logs/actionlint.log
-          if [ "$rc" -ne 0 ]; then
-            emit_error "ERROR: actionlint findings (outside the two documented compatibility ignores above)"
-          fi
-
-          # NEGATIVE FIXTURE (§3.2): a deliberately invalid workflow must
-          # make actionlint exit nonzero. A tool that exits 0 on garbage is
-          # broken, not clean.
-          fixture_failed=0
-          mkdir -p .actionlint-fixture/.github/workflows
-          # (ubuntu-26.04 keeps the E-no-ubuntu-latest structural fixture
-          # green; the fixture is invalid because run: and uses: collide
-          # on one step, not because of the runner label.)
-          printf 'on: push\njobs:\n  broken:\n    runs-on: ubuntu-26.04\n    steps:\n      - run: echo hi\n        uses: actions/checkout@v9\n' \
-            > .actionlint-fixture/.github/workflows/broken.yml
-          if bin-tools/actionlint .actionlint-fixture/.github/workflows/broken.yml 2>&1 | "$CI_BIN/cisanitize" > ci-logs/actionlint-fixture.log; then
-            emit_error "ERROR: actionlint accepted an INVALID workflow - the scan cannot be trusted"
-            fixture_failed=1
-          else
-            echo "actionlint negative fixture PASSED (invalid workflow correctly rejected, exit nonzero)"
-          fi
-          rm -rf .actionlint-fixture
-
-          # zizmor audit through the SAME isolated environment (§3.1).
-          # OFFLINE MODE (run 46121470729 repair): deterministic verdict,
-          # no GITHUB_TOKEN, no API-dependent audit units. The audit is
-          # verified clean at this exact pin with these exact flags.
-          zrc=0
-          uvx --from 'zizmor==1.32.0' zizmor --offline --min-severity low --min-confidence low \
-            --format plain .github/workflows/ 2>&1 | "$CI_BIN/cisanitize" > ci-logs/zizmor.log || zrc=$?
-          cat ci-logs/zizmor.log
-          if [ "$zrc" -ne 0 ]; then
-            # HONEST LABELING (previous-session follow-up delivered): the
-            # old message asserted "findings" for ANY nonzero exit. With
-            # --offline the exit is deterministic, but the record must
-            # still name the actual outcome class: emit the exit code and
-            # point at the captured zizmor.log rather than asserting a
-            # specific cause the step cannot prove from the exit code.
-            emit_error "ERROR: zizmor exited nonzero (exit $zrc, offline deterministic mode; the exact findings or failure reason is in ci-logs/zizmor.log)"
-          fi
-          end_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-
-          # structured result record for the collector (§4.1). Factored
-          # into scripts/ci/record-gate-result.py (run 43612608237): the
-          # former inline `python3 -c` string quoted the actionlint ignore
-          # list through a shell double-quote layer, so Python received
-          # `\.`/`\/` invalid escape sequences and emitted SyntaxWarnings
-          # ("\." is an invalid escape sequence). The helper is a plain
-          # ASCII module, compiled with warnings-as-errors in preflight,
-          # and its ignore list can never drift into an invalid escape.
-          python3 scripts/ci/record-gate-result.py \
-            --out gate-results/static-workflow-validation.result.json \
-            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
-            --commit "$GITHUB_SHA" --started "$start_utc" --ended "$end_utc" \
-            --actionlint-exit "$rc" --zizmor-exit "$zrc" --fixture-failed "$fixture_failed" || true
-
-          if [ "$rc" -ne 0 ] || [ "$zrc" -ne 0 ] || [ "$fixture_failed" -ne 0 ]; then exit 1; fi
-          echo "workflow static validation PASSED (actionlint clean + fixture-proven, zizmor 1.32.0 clean at low+)"
-
-      # Explicit BLOCKED marker whenever this job ends red: the report must
-      # distinguish "a gate failed with records" from "gates never reached".
-      # The collector derives GATES NOT REACHED from actual evidence; this
-      # marker only guarantees the fact is visible in the uploaded log part.
-      - name: Record setup failure as BLOCKED evidence (never silent)
-        if: failure()
-        run: |
-          set -Eeuo pipefail
-          bash scripts/ci/bootstrap-logs.sh >/dev/null 2>&1 || mkdir -p ci-logs
-          # Run 44462492262 repair: route the evidence through the
-          # canonical sanitizer chain (CI_SANITIZER_BIN -> python bootstrap
-          # fallback -> loud raw passthrough) via scripts/ci/capture.sh.
-          # This step also runs when the sanitizer build itself failed, so
-          # the graceful capture.sh fallback keeps the evidence flowing —
-          # never masked, the strict validator still decides.
-          # shellcheck source=../ci/capture.sh
-          source scripts/ci/capture.sh
-          {
-            echo "BLOCKED marker: job ${GITHUB_JOB:-unknown} run ${GITHUB_RUN_ID:-unknown} attempt ${GITHUB_RUN_ATTEMPT:-unknown} has at least one failed step (see the failing step above)."
-            echo "Captured ci-logs records remain authoritative for what ran; phases with no structured gate record are reported by the collector as GATES NOT REACHED."
-            date -u '+blocked_utc=%Y-%m-%dT%H:%M:%SZ'
-          } | ci_sanitize | tee ci-logs/setup-blocked.log
-
-      - name: Upload preflight log part
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: preflight-logs-part-attempt${{ github.run_attempt }}
-          # The directory itself, not a glob: the bootstrap guarantees it
-          # exists with at least bootstrap.log inside.
-          path: ci-logs
-          if-no-files-found: error
-
   build-windows:
     # INDEPENDENT evidence job — no `needs: preflight` (run 42026322748
     # skipped this job because a success-only dependency suppressed it).
@@ -1499,6 +1122,33 @@ jobs:
           set -Eeuo pipefail
           go run ./cmd/civalidate ci-logs/*.log
 
+      - name: Verify the macOS candidate package exists (named failure, never silent)
+        # RUN 46255704023 repair: the hosted run uploaded NOTHING because
+        # dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip was absent at
+        # upload time while every upstream gate (including package-macos)
+        # was green — the failure was only "No files were found" with no
+        # named cause. This step verifies the candidate BEFORE the upload
+        # and, on absence, fails with a PRECISE record: the dist/ listing
+        # and the package-macos gate-result JSON (whose absence proves
+        # the gate never executed — absence is NOT PASS). The upload can
+        # no longer be the first place the missing package is noticed.
+        if: always()
+        run: |
+          set -Eeuo pipefail
+          if [ ! -s dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip ]; then
+            echo "ERROR: macOS candidate zip is MISSING or EMPTY: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" >&2
+            echo "--- dist/ listing (evidence of what the workspace actually holds) ---" >&2
+            ls -la dist/ 2>/dev/null || echo "ERROR: the dist/ directory itself is absent" >&2
+            echo "--- package-macos gate-result record (absence = gate never executed) ---" >&2
+            cat ci-logs/gate-results/package-macos.result.json 2>/dev/null || echo "ERROR: no package-macos gate-result record exists" >&2
+            exit 1
+          fi
+          unzip -t dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip >/dev/null || {
+            echo "ERROR: candidate zip FAILED the integrity test (unzip -t)" >&2
+            exit 1
+          }
+          echo "macOS candidate verified: $(wc -c < dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip) bytes, unzip -t PASS"
+
       - name: Upload the macOS CANDIDATE app package (internal; final naming only by publish-products)
         # PRIORITY-B: the REAL .app bundle (Contents/MacOS executable +
         # Info.plist) archived as the canonical macos-arm64.app.zip; an
@@ -1774,7 +1424,7 @@ jobs:
     # reached a TERMINAL state before this job starts — the collector
     # never observes an in_progress/pending job conclusion (a defensive
     # IN_PROGRESS classification still exists in the collector).
-    needs: [preflight, build-windows, build-linux, build-macos, build-android]
+    needs: [build-windows, build-linux, build-macos, build-android]
     # if: always() - plain valid form (run 44449832903 repair). The
     # collector is the central always-runs job: it must execute after
     # success, failure, skip AND cancellation (while a runner remains
@@ -1809,15 +1459,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # cache policy: only build-linux/build-windows save caches
-
-      - name: Download preflight log part
-        id: download_preflight
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: preflight-logs-part-attempt${{ github.run_attempt }}
-          path: ci-parts/preflight-logs-part-attempt${{ github.run_attempt }}
 
       - name: Download Windows log part
         id: download_windows
@@ -1876,12 +1517,10 @@ jobs:
           REPO: ${{ github.repository }}
           RUNNER_OS_LABEL: ${{ runner.os }}
           STARTED_AT: ${{ github.run_started_at }}
-          RESULT_PREFLIGHT: ${{ needs.preflight.result }}
           RESULT_WINDOWS: ${{ needs.build-windows.result }}
           RESULT_LINUX: ${{ needs.build-linux.result }}
           RESULT_MACOS: ${{ needs.build-macos.result }}
           RESULT_ANDROID: ${{ needs.build-android.result }}
-          DOWNLOAD_PREFLIGHT: ${{ steps.download_preflight.outcome }}
           DOWNLOAD_WINDOWS: ${{ steps.download_windows.outcome }}
           DOWNLOAD_LINUX: ${{ steps.download_linux.outcome }}
           DOWNLOAD_MACOS: ${{ steps.download_macos.outcome }}
@@ -1891,7 +1530,6 @@ jobs:
           mkdir -p ci-parts
           {
             echo "[section] per-artifact download outcomes"
-            echo "preflight=${DOWNLOAD_PREFLIGHT:-not-run}"
             echo "windows=${DOWNLOAD_WINDOWS:-not-run}"
             echo "linux=${DOWNLOAD_LINUX:-not-run}"
             echo "macos=${DOWNLOAD_MACOS:-not-run}"
@@ -2001,7 +1639,6 @@ jobs:
       - name: Emergency fallback report (collector binary unavailable or hard-failed)
         if: always()
         env:
-          RESULT_PREFLIGHT: ${{ needs.preflight.result }}
           RESULT_WINDOWS: ${{ needs.build-windows.result }}
           RESULT_LINUX: ${{ needs.build-linux.result }}
           # Run 45455106994 repair: every platform conclusion is passed so
@@ -2036,7 +1673,6 @@ jobs:
             --parts-root ci-parts \
             --manifest ci-parts/manifest.json \
             --reason "$reason" \
-            --result-preflight "${RESULT_PREFLIGHT:-unknown}" \
             --result-build-windows "${RESULT_WINDOWS:-unknown}" \
             --result-build-linux "${RESULT_LINUX:-unknown}" \
             --result-build-macos "${RESULT_MACOS:-unknown}" \
@@ -2211,19 +1847,103 @@ jobs:
   # report was produced and uploaded, so a red collector always means a
   # COLLECTION problem (actionable), never an upstream test/build
   # failure (reported by the failing job itself and here).
+  final-verdict:
+    name: final-verdict (all required gates must be green)
+    needs: [build-windows, build-linux, build-macos, build-android, collect-logs]
+    # Braced valid form, deliberately kept for cancellation (latest-update
+    # override section A justification): after a user cancellation the
+    # collector (if: always()) has already recorded every cancelled job
+    # and missing bundle in the consolidated report, so a verdict job
+    # start would add no evidence. This is the exact ${{ }} syntax; the
+    # malformed single-brace form is impossible here and is rejected by
+    # scripts/ci/tests/test-expression-syntax.sh.
+    if: ${{ always() && !cancelled() }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Fail closed unless every required gate succeeded
+        run: |
+          set -Eeuo pipefail
+          failed=0
+          # Run 43612608237 red-gate repair: the former step interpolated
+          # a SHELL loop variable named `job` as a needs map key (the
+          # broken form was `needs[ <loop-var> ].result` inside a GitHub
+          # Actions expression) — actionlint correctly resolved `job` to
+          # the GitHub Actions `job` CONTEXT OBJECT and rejected the
+          # object used where a string `needs` map key is required
+          # (build-desktop.yml:1186). Expression interpolation also runs
+          # ONCE when the step script is generated, so a dynamic loop key
+          # can never yield per-iteration results. Each required gate's
+          # result is therefore selected through a literal scalar key in
+          # this case dispatch; the loop variable is renamed `gate` so it
+          # cannot shadow any Actions context name.
+          # scripts/ci/tests/test-verdict-expression.sh asserts this
+          # shape statically (run 46255704023: formerly enforced by the
+          # hosted preflight job, which was removed by task order; the
+          # fixture remains the enforcement).
+          # PRIORITY-B FINAL VERDICT CONTRACT: every REQUIRED evidence
+          # gate must have succeeded. A skipped or
+          # blocked required gate is not a pass; if: always() on the
+          # verdict only guarantees the truthful report, never success.
+          # REQUIRED (run 46255704023 update): build-windows,
+          # build-linux, build-macos, build-android (real arm64 APK) and
+          # collect-logs. publish-products runs AFTER this verdict by
+          # explicit task order (the very last job); its own conclusion
+          # reddens the run when a publication step fails, and it is
+          # skipped unless every required gate above is green. (The iOS
+          # compile smoke was removed by the run-45347124889 update: iOS
+          # is not a supported target at this stage. The hosted preflight
+          # job was removed by the run-46255704023 task order.)
+          for gate in build-windows build-linux build-macos build-android collect-logs; do
+            case "$gate" in
+              build-windows)     result="${{ needs.build-windows.result }}" ;;
+              build-linux)       result="${{ needs.build-linux.result }}" ;;
+              build-macos)       result="${{ needs.build-macos.result }}" ;;
+              build-android)     result="${{ needs.build-android.result }}" ;;
+              collect-logs)      result="${{ needs.collect-logs.result }}" ;;
+              *)                 result="unknown" ;;
+            esac
+            echo "${gate}: ${result}"
+            if [ "$result" != "success" ]; then
+              echo "::error title=Required gate ${gate} did not succeed::result=${result} - see the ${gate} job log and the diagnostics artifact SHEYTAN-Music-Visualizer-all-logs.txt"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "FINAL VERDICT: RED - one or more required gates failed; the diagnostics artifact was still collected and uploaded (see collect-logs)."
+            exit 1
+          fi
+          echo "FINAL VERDICT: GREEN - all four product platforms and the consolidated diagnostics are green; publish-products follows as the last job."
+          echo "CodeQL runs as the independent codeql workflow (.github/workflows/codeql.yml); its results are reported there and do not gate this build."
+
   publish-products:
     # PRIORITY-B: the ONE workflow-wide product publisher. Platform jobs
     # only produce internal candidates; this job is the only place a
-    # final public artifact name is ever attached. It runs ONLY when
-    # every required platform job and the diagnostics collection
-    # succeeded - a red run publishes ONLY the diagnostics artifact.
-    name: publish-products (single final publisher)
-    needs: [preflight, build-windows, build-linux, build-macos, build-android, collect-logs]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' && needs.build-macos.result == 'success' && needs.build-android.result == 'success' && needs.collect-logs.result == 'success' }}
+    # final public artifact name is ever attached. It is the VERY LAST
+    # job of the workflow (file order and execution order, run
+    # 46255704023 task): it runs ONLY when every required platform job,
+    # the diagnostics collection AND the final verdict succeeded, so a
+    # red run never publishes a product artifact. The former
+    # cleanup-internal job moved here as the post-publication cleanup
+    # step: after publication every temporary artifact is deleted and
+    # only the four final products plus the consolidated diagnostics
+    # remain. Documented delta (run 46255704023): on a red run this job
+    # is skipped, so the internal candidate artifacts remain visible as
+    # extra evidence instead of being deleted by a separate cleanup job.
+    name: publish-products (single final publisher, very last job)
+    needs: [build-windows, build-linux, build-macos, build-android, collect-logs, final-verdict]
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' && needs.build-macos.result == 'success' && needs.build-android.result == 'success' && needs.collect-logs.result == 'success' && needs.final-verdict.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
+      # actions: write is required ONLY by the absorbed post-publication
+      # cleanup step (the former cleanup-internal job): deleting every
+      # temporary artifact after the final names are attached. It never
+      # writes repository content.
+      actions: write
     steps:
       - name: Checkout (publisher source)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2316,25 +2036,18 @@ jobs:
         run: |
           {
             echo "publisher outcome: four final product artifacts published (Windows ZIP, Linux tar.gz, macOS app.zip, Android APK)."
-            echo "On any earlier failure this job is skipped and ONLY the diagnostics artifact remains (by design)."
+            echo "This is the very last job of the workflow (run 46255704023 task order)."
+            echo "On any earlier failure this job is skipped; the internal candidate artifacts then remain visible as evidence (documented delta from the former cleanup-internal job)."
             date -u '+published_utc=%Y-%m-%dT%H:%M:%SZ'
           } | tee ci-logs/publish-products.log
 
-  cleanup-internal:
-    # PRIORITY-B: the cleanup job runs even when publication was skipped
-    # or failed, and removes every temporary artifact (candidates AND
-    # per-job log parts). The final diagnostics artifact always remains.
-    # A cleanup failure makes the final verdict RED.
-    name: cleanup-internal (temporary artifacts removed)
-    needs: [collect-logs, publish-products]
-    if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Delete every temporary artifact (candidates and log parts)
+      # Former cleanup-internal job absorbed (run 46255704023): after
+      # publication every temporary artifact (candidates AND any log
+      # parts the collector could not delete) is removed; only the four
+      # final products and the consolidated diagnostics remain. A cleanup
+      # failure fails THIS job and therefore the run.
+      - name: Delete every temporary artifact after publication
+        if: ${{ always() && !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -2370,77 +2083,8 @@ jobs:
             done
           fi
           if [ "$cleanup_failed" -ne 0 ]; then
-            echo "ERROR: temporary-artifact cleanup incomplete; the final verdict is RED by contract."
+            echo "ERROR: temporary-artifact cleanup incomplete; the publication job is RED by contract."
             exit 1
           fi
-          echo "cleanup complete: only the diagnostics artifact and (on green runs) the four final products remain."
+          echo "cleanup complete: only the diagnostics artifact and the four final products remain."
 
-  final-verdict:
-    name: final-verdict (all required gates must be green)
-    needs: [preflight, build-windows, build-linux, build-macos, build-android, collect-logs, publish-products, cleanup-internal]
-    # Braced valid form, deliberately kept for cancellation (latest-update
-    # override section A justification): after a user cancellation the
-    # collector (if: always()) has already recorded every cancelled job
-    # and missing bundle in the consolidated report, so a verdict job
-    # start would add no evidence. This is the exact ${{ }} syntax; the
-    # malformed single-brace form is impossible here and is rejected by
-    # scripts/ci/tests/test-expression-syntax.sh.
-    if: ${{ always() && !cancelled() }}
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    runs-on: ubuntu-26.04
-    steps:
-      - name: Fail closed unless every required gate succeeded
-        run: |
-          set -Eeuo pipefail
-          failed=0
-          # Run 43612608237 red-gate repair: the former step interpolated
-          # a SHELL loop variable named `job` as a needs map key (the
-          # broken form was `needs[ <loop-var> ].result` inside a GitHub
-          # Actions expression) — actionlint correctly resolved `job` to
-          # the GitHub Actions `job` CONTEXT OBJECT and rejected the
-          # object used where a string `needs` map key is required
-          # (build-desktop.yml:1186). Expression interpolation also runs
-          # ONCE when the step script is generated, so a dynamic loop key
-          # can never yield per-iteration results. Each required gate's
-          # result is therefore selected through a literal scalar key in
-          # this case dispatch; the loop variable is renamed `gate` so it
-          # cannot shadow any Actions context name.
-          # scripts/ci/tests/test-verdict-expression.sh asserts this
-          # shape statically for every workflow file in preflight.
-          # PRIORITY-B FINAL VERDICT CONTRACT: every REQUIRED gate must
-          # have succeeded, every required package must have been
-          # published by the single workflow-wide publisher, and the
-          # internal-artifact cleanup must have completed. A skipped or
-          # blocked required gate is not a pass; if: always() on the
-          # verdict only guarantees the truthful report, never success.
-          # REQUIRED: preflight, build-windows, build-linux, build-macos,
-          # build-android (real arm64 APK), collect-logs,
-          # publish-products, cleanup-internal. (The iOS compile smoke
-          # was removed by the run-45347124889 update: iOS is not a
-          # supported target at this stage.)
-          for gate in preflight build-windows build-linux build-macos build-android collect-logs publish-products cleanup-internal; do
-            case "$gate" in
-              preflight)         result="${{ needs.preflight.result }}" ;;
-              build-windows)     result="${{ needs.build-windows.result }}" ;;
-              build-linux)       result="${{ needs.build-linux.result }}" ;;
-              build-macos)       result="${{ needs.build-macos.result }}" ;;
-              build-android)     result="${{ needs.build-android.result }}" ;;
-              collect-logs)      result="${{ needs.collect-logs.result }}" ;;
-              publish-products)  result="${{ needs.publish-products.result }}" ;;
-              cleanup-internal)  result="${{ needs.cleanup-internal.result }}" ;;
-              *)                 result="unknown" ;;
-            esac
-            echo "${gate}: ${result}"
-            if [ "$result" != "success" ]; then
-              echo "::error title=Required gate ${gate} did not succeed::result=${result} - see the ${gate} job log and the diagnostics artifact SHEYTAN-Music-Visualizer-all-logs.txt"
-              failed=1
-            fi
-          done
-          if [ "$failed" -ne 0 ]; then
-            echo "FINAL VERDICT: RED - one or more required gates failed; the diagnostics artifact was still collected and uploaded (see collect-logs)."
-            exit 1
-          fi
-          echo "FINAL VERDICT: GREEN - preflight, all four product platforms, diagnostics, publication and cleanup are all green."
-          echo "CodeQL runs as the independent codeql workflow (.github/workflows/codeql.yml); its results are reported there and do not gate this build."

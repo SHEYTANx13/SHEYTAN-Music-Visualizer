@@ -2,6 +2,14 @@
 /* Split from the single-shell stylesheet (repair/run-46033044814):
    one file per UI element, imported in cascade order by index.html. */
 
+/* Run 46255704023 (task: icons per section, hover/finger tab summaries,
+   touch-friendly tab bar, AAA polish): the strip is a horizontally
+   scrollable single row (12 destinations wrap badly on compact
+   screens), every tab carries its section icon, the tab summary is a
+   styled tooltip on hover AND keyboard focus AND a bounded long-press
+   on touch, and every target stays at or above the 44px touch
+   baseline (48px in the compact presentation — responsive.css). */
+
 /* ------------------------------------------------------------------ */
 /* Workspace tab strip                                                 */
 /* ------------------------------------------------------------------ */
@@ -10,9 +18,26 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    padding: 8px 16px;
+    padding: 6px 16px;
     background: var(--c-surface-volcanic);
     border-bottom: 1px solid var(--c-line-divider);
+    scrollbar-width: thin;
+    /* Safe-area aware compact chrome (landscape phones / notches). */
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+}
+
+/* Vertical/compact presentation: the strip becomes a horizontally
+   scrollable single row (twelve destinations do not wrap well on a
+   phone), with contained overscroll so a pan never chains into the
+   page and thin, non-obtrusive scroll chrome. */
+@media (max-width: 599px) {
+    .tabstrip {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+    }
 }
 
 .tab {
@@ -21,14 +46,38 @@
     background: transparent;
     color: var(--c-text-secondary);
     font: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     padding: 6px 12px;
+    min-height: 44px;
     border-radius: var(--radius-md);
     cursor: pointer;
+    position: relative;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        color var(--motion-fast) var(--motion-easing-standard),
+        background var(--motion-fast) var(--motion-easing-standard),
+        border-color var(--motion-fast) var(--motion-easing-standard);
 }
 
-.tab:hover {
+.tab-icon {
+    flex: 0 0 auto;
+    opacity: 0.85;
+}
+
+.tab:hover:not(.active) {
     color: var(--c-text-primary);
     border-color: var(--c-line-divider);
+    background: rgba(159, 11, 24, 0.08);
+}
+
+/* Pressed feedback on ANY pointer type (touch included). */
+.tab:active {
+    color: var(--c-text-primary);
+    background: rgba(213, 29, 42, 0.16);
 }
 
 .tab.active {
@@ -37,7 +86,80 @@
     border-color: var(--c-accent-darkBlood);
 }
 
+/* The active tab's ember underline: a small, deliberate motion cue
+   that communicates WHICH tab owns the pane (reduced-motion rules
+   collapse it to a static line). */
+.tab.active::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 3px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--c-accent-darkBlood), var(--c-accent-emberHighlight));
+    animation: tab-underline var(--motion-slow) var(--motion-easing-standard);
+}
+
+@keyframes tab-underline {
+    from { transform: scaleX(0.2); opacity: 0.4; }
+    to { transform: scaleX(1); opacity: 1; }
+}
+
 .tab-unavailable {
     font-style: italic;
     opacity: 0.8;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tab summary tooltip (hover / keyboard focus / touch long-press)     */
+/* ------------------------------------------------------------------ */
+
+/* The tooltip is a real element (::after over the button) so it can
+   never block the tab itself; it is bounded, multi-line and readable.
+   Hover + focus-visible are CSS-only; touch long-press adds .tip-show. */
+.tab[data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%) translateY(4px);
+    max-width: min(360px, 78vw);
+    width: max-content;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    background: var(--c-surface-deepCharcoal);
+    border: 1px solid var(--c-accent-darkBlood);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+    color: var(--c-text-primary);
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: left;
+    white-space: normal;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    z-index: 40;
+    transition: opacity var(--motion-fast) var(--motion-easing-standard),
+        transform var(--motion-fast) var(--motion-easing-standard);
+}
+
+.tab[data-tip]:hover::after,
+.tab[data-tip]:focus-visible::after,
+.tab.tip-show::after {
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* The first/last tabs would clip their tooltip against the viewport
+   edge; those align to the strip edge instead of centering. */
+.tab[data-tip]:first-child::after {
+    left: 0;
+    transform: translateX(0) translateY(4px);
+}
+.tab[data-tip]:first-child.tip-show::after,
+.tab[data-tip]:first-child:hover::after,
+.tab[data-tip]:first-child:focus-visible::after {
+    transform: translateX(0) translateY(0);
 }

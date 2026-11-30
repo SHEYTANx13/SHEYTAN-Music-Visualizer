@@ -1,5 +1,87 @@
 # Changelog
 
+## Run 46255704023 repair + feature run — Windows perfmon clock repair, macOS candidate-zip verification, preflight removal, publish-last restructure, music video canvas, tab icons/tooltips, storage cleaner (2026-11-29)
+
+- **Windows go-test gate RED (`package failed: internal/perfmon`) —
+  ROOT CAUSE FIXED**: the hosted Windows gate compiles and runs the
+  full suite, and the consolidated record (`FAIL <pkg> <duration>`,
+  no `[build failed]`) proves the test binary RAN and failed. The only
+  platform-dependent behavior in the package is the wall window
+  between two immediate samples: Windows' monotonic resolution is
+  ~0.5 ms (official `time` package documentation), so two consecutive
+  samples can land on the SAME tick — the honest "sample window too
+  small" path then reports no delta and `TestMonitorDelta` fails
+  (Linux granularity is ns; the Linux/macOS gates passed). The fix
+  makes the window REAL instead of skipped: `Sample()` now waits a
+  bounded number of clock reads (4096 ≈ a few hundred µs, far under
+  one Windows tick) for the clock to advance past the previous sample
+  and measures the true elapsed window; a frozen/stub clock still
+  terminates and reports the honest too-small note. New injectable
+  clock (`nowFn`) + `TestMonitorDeltaCoarseClock` /
+  `TestMonitorFrozenClock` pin the behavior deterministically on
+  every host.
+- **macOS candidate .app.zip missing at upload while every gate was
+  green — structural repair**: hosted run 46255704023's macOS job had
+  steps 1–16 ALL green (build, package, all parity gates) yet the
+  upload found no `dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip`.
+  The `package-macos` gate verified the BUNDLE contents but never THE
+  ZIP ITSELF, so a green gate could not prove the candidate exists
+  (the raw hosted log remains inaccessible — 403 — so the exact
+  disappearance trigger is not nameable; the class is now closed
+  structurally). The gate now verifies the archive (existence, size,
+  `unzip -t` integrity, byte count echoed into the log) and a new
+  workflow step re-verifies the candidate before the upload, failing
+  with a NAMED record carrying the dist/ listing and the package-macos
+  gate-result JSON (whose absence proves the gate never executed —
+  absence is NOT PASS).
+- **Workflow restructure (explicit task order)**: the hosted preflight
+  job is REMOVED with every reference (collect-logs needs/env/manifest
+  writer tuples/emergency fallback arg, publish + verdict conditions,
+  header comments); the env-parity fixture still proves
+  build.yml ↔ write-manifest.py in BOTH directions. publish-products
+  is now the VERY LAST job (file order AND execution order, needs the
+  final verdict), absorbs the former cleanup-internal job as its
+  post-publication cleanup step (with `actions: write` scoped to the
+  publisher), and a red run never publishes a product artifact.
+  Documented delta: on a red run the internal candidate artifacts
+  remain visible as evidence instead of being deleted by a separate
+  cleanup job. Fixtures updated to the new contract
+  (test-ci-plumbing.sh 22/22 PASS).
+- **Music video canvas (Studio)**: a new evidence canvas draws the
+  REAL measured data — the three DSP band energies, the world-plan
+  chapter timeline with per-chapter energy colors, the measured beat
+  grid (bounded tick count) and the live transport playhead — with an
+  honest on-canvas empty state. It redraws ONLY when data changes
+  (bounded tick), never renders frames, and respects reduced motion
+  by construction (the web shell renders evidence, it does not render
+  frames — contract unchanged).
+- **Tab strip: icons + summaries + touch**: every destination tab now
+  carries its section icon (inline SVG, aria-hidden — the text label
+  stays the accessible name), the catalog description becomes a
+  styled tooltip on hover AND keyboard focus AND a bounded 450 ms
+  long-press on touch, tab targets stay at/above the 44px baseline
+  (48px compact), the strip scrolls horizontally in the compact
+  presentation with contained overscroll, and the active tab gets a
+  deliberate ember underline. The broken `.pane[hidden]`-adjacent
+  card/brand polish and a pane-enter animation complete the visual
+  pass (all transform/opacity, reduced-motion collapsed).
+- **In-app storage cleaner (Diagnostics)**: new
+  `internal/maintenance` (scan/clean of app-owned cache, temp,
+  rotated logs and crash reports with bounded walks, per-entry
+  failure reasons, symlink-refusing top-level removal) served at
+  `GET /api/maintenance` + `POST /api/maintenance/clean`
+  (user-triggered only); the UI card uses a two-step in-page
+  confirmation (never a native dialog), shows real measured sizes
+  and honest per-target states. Projects and exports are
+  structurally untouchable.
+- **Docs (replace-and-remove)**: docs/ci.md (gate ownership, artifact
+  publisher table, verdict/publish order, static-validation posture),
+  docs/CI-DIAGNOSTICS.md (per-gate records, fallback arguments,
+  consequence contract), docs/architecture.md (canvas + cleaner
+  surfaces), docs/TROUBLESHOOTING.md (new "Freeing space inside the
+  app" section), scripts/ci/write-manifest.py (preflight rows
+  removed), scripts/ci/tests/test-ci-plumbing.sh (contract updated).
+
 ## Run 46188188887 repair + feature run — Windows/metadata gate repair, macOS loud-death contract, user graphic assets, on-demand performance, live log tail, touch-first UX (2026-11-29)
 
 - **Windows lane RED (build metadata verification FAILED) — ROOT CAUSE

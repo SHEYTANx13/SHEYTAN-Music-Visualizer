@@ -78,21 +78,43 @@ type Monitor struct {
 	lastHas  bool
 	lastSrc  string
 	nowCPUFn func() (float64, string, bool) // test hook
+	// nowFn is the wall-clock hook (default time.Now). It exists so the
+	// coarse-tick behavior of real OS clocks is deterministically
+	// testable on every platform (run 46255704023: hosted Windows go-test
+	// failed because two immediate samples landed in one ~0.5 ms tick).
+	nowFn func() time.Time
 }
+
+// clockAdvanceMaxReads bounds the advance-wait by READ COUNT, not by the
+// same coarse clock it is waiting on (a clock-based deadline can never
+// fire on a frozen clock). 4096 reads cost a few hundred microseconds —
+// far under one Windows tick — and terminate deterministically on a
+// frozen/stub clock.
+const clockAdvanceMaxReads = 4096
 
 // NewMonitor returns a monitor whose CPU-time source is the platform
 // implementation.
 func NewMonitor() *Monitor {
-	return &Monitor{nowCPUFn: processCPUMillis}
+	return &Monitor{nowCPUFn: processCPUMillis, nowFn: time.Now}
 }
 
 // Sample takes one observation. The first sample on a monitor is the
 // honest baseline (CPUPercent nil + reason); later samples carry the
 // real delta over the elapsed wall window.
+//
+// Run 46255704023 repair: on platforms with a coarse monotonic clock
+// (Windows ~0.5 ms), the window between two immediate samples can be
+// ZERO — the previous code reported the honest "sample window too
+// small" note and produced no delta, which read as a broken second
+// sample. The window is now made REAL instead of skipped: when the
+// clock has not advanced past the previous sample, Sample waits a
+// bounded budget for the next tick and measures the true elapsed
+// window. The reported window is always the measured one; nothing is
+// estimated or faked.
 func (m *Monitor) Sample() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := time.Now()
+	now := m.waitRealWindow()
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 
@@ -147,4 +169,26 @@ func (m *Monitor) Sample() Snapshot {
 		m.lastAt, m.lastCPU, m.lastHas, m.lastSrc = now, cpuMillis, true, cpuSrc
 	}
 	return s
+}
+
+// waitRealWindow returns a wall instant strictly after the previous
+// sample whenever the OS clock can provide one within the bounded
+// read budget, so a coarse-tick platform (Windows ~0.5 ms resolution)
+// never reports a broken second sample. The very first sample of a
+// monitor has no previous instant and returns immediately. If the
+// clock truly never advances within the budget (a frozen/stub clock),
+// the last reading is returned and the caller's honest "sample window
+// too small" note remains the output — never a fabricated window.
+func (m *Monitor) waitRealWindow() time.Time {
+	now := m.nowFn()
+	if !m.lastHas || now.After(m.lastAt) {
+		return now
+	}
+	for i := 0; i < clockAdvanceMaxReads; i++ {
+		now = m.nowFn()
+		if now.After(m.lastAt) {
+			return now
+		}
+	}
+	return now
 }

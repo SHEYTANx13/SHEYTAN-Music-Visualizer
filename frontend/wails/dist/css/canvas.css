@@ -1,0 +1,137 @@
+/* canvas.css — the music video evidence canvas, the storage cleaner
+   surface and the per-surface loading animations (run 46255704023).
+
+   Loading-state contract: every loading state is a LOADING state,
+   never fake data. All animations are transform/opacity-only (no
+   layout thrash) and collapse to static under prefers-reduced-motion
+   and the app's own reduced-motion preference (base.css global rules). */
+
+/* ------------------------------------------------------------------ */
+/* Music video evidence canvas (Studio)                                */
+/* ------------------------------------------------------------------ */
+
+.mv-canvas-frame {
+    margin: 14px 0;
+    padding: 14px;
+    border: 1px solid var(--c-line-divider);
+    border-radius: var(--radius-lg);
+    background:
+        radial-gradient(circle at 50% 0%, rgba(159, 11, 24, calc(0.10 * var(--decoration-opacity) * 4)) 0%, transparent 60%),
+        var(--c-surface-deepCharcoal);
+}
+
+.mv-canvas-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.mv-canvas-head h3 {
+    margin: 0;
+}
+
+#mv-canvas {
+    display: block;
+    width: 100%;
+    height: 240px;
+    border: 1px solid var(--c-line-divider);
+    border-radius: var(--radius-md);
+    background: var(--c-surface-obsidian);
+    touch-action: pan-y;
+}
+
+@media (max-width: 600px) {
+    #mv-canvas { height: 200px; }
+}
+
+/* The canvas boots with its own drawn empty state, but the FRAME
+   carries a bounded shimmer while the first evidence load is in
+   flight (loading animation per surface, never fake data). */
+.mv-canvas-frame.loading #mv-canvas {
+    animation: canvas-pulse 1.6s var(--motion-easing-standard) infinite;
+}
+
+@keyframes canvas-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.82; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Storage cleaner (Diagnostics)                                       */
+/* ------------------------------------------------------------------ */
+
+.btn-danger {
+    border-color: var(--c-status-error);
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: var(--c-status-error);
+}
+
+/* ------------------------------------------------------------------ */
+/* Pane-enter animation (every tab switch gets a light, deliberate     */
+/* entrance — state preservation is untouched: only the visual entrance) */
+/* ------------------------------------------------------------------ */
+
+.pane-enter {
+    animation: pane-enter var(--motion-slow) var(--motion-easing-standard);
+}
+
+@keyframes pane-enter {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Staged-boot brand loader: the skeleton gains a brand ember bar so   */
+/* every loading screen carries the SHEYTAN identity while it waits.   */
+/* ------------------------------------------------------------------ */
+
+.boot-skeleton::before {
+    content: "";
+    display: block;
+    height: 3px;
+    width: 100%;
+    margin-bottom: 12px;
+    border-radius: 3px;
+    background: linear-gradient(90deg,
+        transparent 0%,
+        var(--c-accent-darkBlood) 30%,
+        var(--c-accent-emberHighlight) 50%,
+        var(--c-accent-darkBlood) 70%,
+        transparent 100%);
+    background-size: 200% 100%;
+    animation: sheytan-shimmer 1.4s linear infinite;
+}
+
+/* On-demand surface loader: attached by loaders while a surface fetch
+   is in flight (e.g. the storage cleaner scan/clean). */
+.surface-loader {
+    position: relative;
+    min-height: 44px;
+}
+
+.surface-loader::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-md);
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(213, 29, 42, 0.10) 45%,
+        rgba(255, 112, 67, 0.14) 55%,
+        transparent 100%
+    );
+    background-size: 200% 100%;
+    animation: sheytan-shimmer 1.2s linear infinite;
+    pointer-events: none;
+}

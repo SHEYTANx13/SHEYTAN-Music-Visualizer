@@ -27,6 +27,7 @@ import (
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/buildinfo"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/export"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/maintenance"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/mediatools"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/perfmon"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/presentation"
@@ -219,6 +220,13 @@ type SheytanService struct {
 	// 46188188887): sampled ONLY when the user asks, never polled.
 	perfOnce sync.Once
 	perfMon  *perfmon.Monitor
+
+	// maint owns the in-app storage cleaner (run 46255704023): scanned
+	// and cleaned ONLY when the user asks, never in the background.
+	// Targets are app-owned dirs only (cache/temp/rotated logs/crash
+	// reports); projects and exports are structurally untouchable.
+	maintOnce    sync.Once
+	maintCleaner *maintenance.Cleaner
 }
 
 // NewService builds the facade over the given studio. A nil studio is
@@ -952,6 +960,18 @@ func NewAssetHandler(svc *SheytanService) http.Handler {
 	get("/api/diagnostics/log-tail", func(w http.ResponseWriter, _ *http.Request) error {
 		writeJSON(w, http.StatusOK, svc.GetLogTail())
 		return nil
+	})
+
+	// In-app storage cleaner (run 46255704023): a READ-ONLY scan of the
+	// cleanable app-owned directories and a USER-CONFIRMED clean. Both
+	// run only when the user asks; projects and exports are never
+	// part of the target set (user music videos stay untouchable).
+	get("/api/maintenance", func(w http.ResponseWriter, _ *http.Request) error {
+		writeJSON(w, http.StatusOK, svc.GetMaintenanceReport())
+		return nil
+	})
+	api.HandleFunc("POST /api/maintenance/clean", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, svc.CleanMaintenance())
 	})
 
 	// Unknown /api paths are an explicit 404 JSON error, never an
