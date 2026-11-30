@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="css/statusbar.css">
     <link rel="stylesheet" href="css/responsive.css">
     <link rel="stylesheet" href="css/adaptive.css">
+    <link rel="stylesheet" href="css/layoutpolicy.css">
 </head>
 <body>
     <header id="topbar" class="topbar">
@@ -361,6 +362,11 @@
                     <input type="checkbox" id="opt-reduced-glow" data-setting="reduced-glow">
                     Reduced glow
                 </label>
+            </fieldset>
+            <fieldset class="settings-group">
+                <legend>Screen adaptation (live read)</legend>
+                <p class="note screen-read-note" id="screen-read-note">The shell reads this device&rsquo;s real container, viewport, orientation, pointer, display and text scale, keyboard state and safe areas, and adapts every tab with one layout policy &mdash; wide/landscape or compact/portrait per tab profile. The numbers below are the live measurement, refreshed on every change; they are evidence, never a claim.</p>
+                <dl id="screen-kv" class="kv" aria-live="polite"></dl>
             </fieldset>
             <fieldset class="settings-group">
                 <legend>Renderer preference (read-only evidence)</legend>

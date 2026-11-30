@@ -21,6 +21,7 @@ import { fetchJSON, setStatus } from "./api.js";
 import { $, clearNode, setText } from "./dom.js";
 import { state } from "./state.js";
 import { iconSVG } from "./icons.js";
+import { notifyTabActivation } from "./layoutpolicy.js";
 
 export async function loadDestinations() {
     const data = await fetchJSON("/api/destinations");
@@ -131,6 +132,11 @@ export function activateTab(destID, options) {
     if (!options || !options.keepActive) {
         setStatus(`viewing ${destID}`);
     }
+    /* The layout policy keys on the ACTIVE tab: each destination has
+     * its own layout profile, so the presentation is re-decided from
+     * the real environment for every activation (state-preserving:
+     * panes only toggle presentation classes, never re-created). */
+    notifyTabActivation(destID);
 }
 
 /* Renders the canonical per-destination descriptions into the pane

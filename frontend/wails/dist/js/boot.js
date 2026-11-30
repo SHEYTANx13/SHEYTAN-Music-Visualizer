@@ -30,12 +30,17 @@ import { wireButtons, wireIntensityOptions, wireApplyPresetButtons } from "./com
 import { wireDragScroll } from "./drag.js";
 import { drawMusicVideoCanvas } from "./canvas.js";
 import { wireMaintenance } from "./maintenance.js";
+import { refreshLayoutPolicy, startLayoutPolicy } from "./layoutpolicy.js";
 
 export async function loadAll() {
     showBootSkeletons();
     try {
         setStatus("loading design tokens...");
         await applyTokens();
+        /* The layout policy reads its breakpoints from the canonical
+         * token document — refresh once tokens have landed (or failed,
+         * in which case the policy falls back to the same numbers). */
+        refreshLayoutPolicy();
         setStatus("loading workspace catalog...");
         await loadDestinations();
         renderDescriptions(state.destinations);
@@ -128,6 +133,7 @@ export function boot() {
     wireGlobalErrorSurface();
     wirePollingRecovery();
     wireDragScroll();
+    startLayoutPolicy();
     loadAll();
     startTransportPolling();
     refreshLogTail().catch(() => { /* the runtime surface reports its own state */ });

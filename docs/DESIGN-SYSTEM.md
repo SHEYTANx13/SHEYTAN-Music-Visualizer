@@ -63,3 +63,33 @@ obscure timelines, waveforms, text or controls.
    toolkit-free stores (`internal/presentation`, `internal/render`,
    `internal/perfpolicy`) so the shell and the core read and write
    identical state.
+
+## Layout policy (system read)
+
+The shell adapts every tab through ONE central policy
+(`frontend/wails/dist/js/layoutpolicy.js`, composed by
+`frontend/wails/dist/css/layoutpolicy.css`) instead of scattered
+per-element heuristics. The policy READS the real environment — the
+workspace container box (`ResizeObserver`), the layout and visual
+viewports (including the virtual keyboard as a visual-viewport inset),
+orientation from the container shape, devicePixelRatio, root-font text
+scale, pointer/hover modality via `matchMedia`, safe-area insets and
+the token `breakpoints` — and publishes `data-screen`,
+`data-orientation`, `data-presentation`, `data-keyboard` and
+`data-pointer` attributes on `<html>` plus the
+`--sheytan-kb-inset` variable.
+
+Every destination tab declares a layout profile (`auto`,
+`prefer-wide`, `prefer-compact`) with its minimum usable dimensions;
+`auto` follows the token screen class, a preference may only choose
+between FEASIBLE presentations, and no preference can force an
+unusable layout (below the compact minimum the compact composition is
+kept and the policy records the degraded state with its reason). The
+active tab's profile re-decides on every activation; presentation
+switches toggle classes only — panes are never re-created, so scroll
+position and unsaved form state survive a rotation, resize or
+keyboard event. There is no user-agent or device-model detection
+anywhere. The Settings pane renders the live measurement verbatim
+(`#screen-kv`): the readout is evidence, never a claim. There is no
+decorative motion on this layer; layout properties are never
+transitioned.

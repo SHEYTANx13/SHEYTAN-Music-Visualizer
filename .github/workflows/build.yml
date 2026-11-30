@@ -1123,31 +1123,65 @@ jobs:
           go run ./cmd/civalidate ci-logs/*.log
 
       - name: Verify the macOS candidate package exists (named failure, never silent)
-        # RUN 46255704023 repair: the hosted run uploaded NOTHING because
-        # dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip was absent at
-        # upload time while every upstream gate (including package-macos)
-        # was green — the failure was only "No files were found" with no
-        # named cause. This step verifies the candidate BEFORE the upload
-        # and, on absence, fails with a PRECISE record: the dist/ listing
-        # and the package-macos gate-result JSON (whose absence proves
-        # the gate never executed — absence is NOT PASS). The upload can
-        # no longer be the first place the missing package is noticed.
+        # RUN 46334120368 repair: hosted, this step concluded failure while
+        # emitting NONE of its designed ERROR diagnostics (the collector
+        # provably scanned the complete raw job log - the upload step
+        # ##[error] lines WERE captured - so a no-output red step is a real
+        # hosted class, consistent with the runner log-loss class this repo
+        # already recorded for run 45678113841). The verify contract no
+        # longer trusts the job console alone:
+        #   - every line is teed into ci-logs/macos-package-verify.log,
+        #     which the macOS log-part artifact uploads with if:always();
+        #   - an EXIT trap converts ANY silent death into an ERROR record
+        #     written BOTH to the console and directly into the file;
+        #   - exit codes are set explicitly (never through a command
+        #     substitution that could die under set -e);
+        #   - the gate-time candidate manifest (bytes + sha256, written by
+        #     the package-macos gate) is compared against the workspace
+        #     copy, so a vanish or drift between gate and upload is NAMED.
         if: always()
         run: |
           set -Eeuo pipefail
-          if [ ! -s dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip ]; then
-            echo "ERROR: macOS candidate zip is MISSING or EMPTY: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" >&2
-            echo "--- dist/ listing (evidence of what the workspace actually holds) ---" >&2
-            ls -la dist/ 2>/dev/null || echo "ERROR: the dist/ directory itself is absent" >&2
-            echo "--- package-macos gate-result record (absence = gate never executed) ---" >&2
-            cat ci-logs/gate-results/package-macos.result.json 2>/dev/null || echo "ERROR: no package-macos gate-result record exists" >&2
+          vlog="ci-logs/macos-package-verify.log"
+          : > "$vlog"
+          exec > >(tee -a "$vlog") 2>&1
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then msg="ERROR: macos-package-verify exited rc=${rc}; the diagnostics above plus this record are the complete evidence, preserved in ci-logs/macos-package-verify.log inside the macOS log-part artifact"; printf "%s\n" "$msg" >> "${vlog:-/dev/null}"; printf "%s\n" "$msg" >&2; fi' EXIT
+          zip="dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip"
+          if [ ! -s "$zip" ]; then
+            echo "ERROR: macOS candidate zip is MISSING or EMPTY: $zip"
+            echo "--- dist/ listing (evidence of what the workspace actually holds) ---"
+            ls -la dist/ 2>/dev/null || echo "ERROR: the dist/ directory itself is absent"
+            echo "--- gate-time candidate manifest (absence = the package gate never verified a zip) ---"
+            cat ci-logs/macos-candidate-manifest.txt 2>/dev/null || echo "ERROR: no gate-time candidate manifest exists (the package-macos gate never verified a zip)"
+            echo "--- package-macos gate-result record (absence = gate never executed) ---"
+            cat ci-logs/gate-results/package-macos.result.json 2>/dev/null || echo "ERROR: no package-macos gate-result record exists (absence is NOT PASS)"
             exit 1
           fi
-          unzip -t dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip >/dev/null || {
-            echo "ERROR: candidate zip FAILED the integrity test (unzip -t)" >&2
+          actual_bytes="$(wc -c < "$zip")"
+          actual_sha="$(shasum -a 256 "$zip" | awk '{print $1}')"
+          expected_bytes="$(awk -F': ' '/^bytes: /{print $2}' ci-logs/macos-candidate-manifest.txt 2>/dev/null || true)"
+          expected_sha="$(awk -F': ' '/^sha256: /{print $2}' ci-logs/macos-candidate-manifest.txt 2>/dev/null || true)"
+          if [ -n "$expected_sha" ] && [ "$expected_sha" != "$actual_sha" ]; then
+            echo "ERROR: candidate zip DRIFTED after the package-macos gate verified it (gate sha256 ${expected_sha}, now ${actual_sha}; gate bytes ${expected_bytes:-unknown}, now ${actual_bytes})"
+            exit 1
+          fi
+          if [ -n "$expected_bytes" ] && [ "$expected_bytes" != "$actual_bytes" ]; then
+            echo "ERROR: candidate zip byte count DRIFTED after the package-macos gate verified it (gate ${expected_bytes}, now ${actual_bytes})"
+            exit 1
+          fi
+          if [ -z "$expected_sha" ]; then
+            echo "WARNING: no gate-time candidate manifest found; falling back to the gate-result record"
+            if ! grep -q '"verdict": "PASS"' ci-logs/gate-results/package-macos.result.json 2>/dev/null; then
+              echo "ERROR: no gate-time manifest AND no PASS verdict in ci-logs/gate-results/package-macos.result.json: the package gate never verified a zip (absence is NOT PASS)"
+              exit 1
+            fi
+          fi
+          unzip -t "$zip" >/dev/null || {
+            echo "ERROR: candidate zip FAILED the integrity test (unzip -t); the archive is unusable"
             exit 1
           }
-          echo "macOS candidate verified: $(wc -c < dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip) bytes, unzip -t PASS"
+          echo "macOS candidate verified: ${actual_bytes} bytes, sha256 ${actual_sha}, gate-manifest match, unzip -t PASS"
+          exit 0
 
       - name: Upload the macOS CANDIDATE app package (internal; final naming only by publish-products)
         # PRIORITY-B: the REAL .app bundle (Contents/MacOS executable +

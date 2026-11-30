@@ -132,13 +132,17 @@ real-time preview canvas is owned by the native render stack.
   Duplicate quit requests never duplicate teardown; active
   playback/export jobs are cancelled and joined with recorded
   outcomes.
-- **Responsive shell:** one shared frontend recomposes per breakpoint
-  (`css/responsive.css`, `css/adaptive.css`) — compact <600 px (single
-  column, stacked panels, touch-sized controls), intermediate 600–959
-  px, standard 960–1679 px workspace, ultrawide ≥1680 px. Breakpoints
-  are content-driven CSS media/container queries driven by the token
-  document (`design/tokens.json`); no user-agent or device-model
-  detection.
+- **Responsive shell:** one shared frontend adapts every tab through
+  the central layout policy (`js/layoutpolicy.js` +
+  `css/layoutpolicy.css`, see `docs/DESIGN-SYSTEM.md` § Layout policy)
+  on top of the content-driven CSS layers (`css/responsive.css`,
+  `css/adaptive.css`): the policy reads the real container box, view
+  ports, orientation, keyboard, pointer and token breakpoints and
+  selects the wide/landscape or compact/portrait presentation per the
+  active tab's profile — compact <600 px (single column, stacked
+  panels, touch-sized controls), intermediate 600–959 px, standard
+  960–1679 px workspace, ultrawide ≥1680 px. No user-agent or
+  device-model detection; the Settings pane shows the live readout.
 - Audio/DSP/render run off the UI thread with bounded queues and
   context cancellation; backpressure protects playback latency.
 

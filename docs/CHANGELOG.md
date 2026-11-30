@@ -1,5 +1,46 @@
 # Changelog
 
+## Run 46334120368 repair + UI layout-policy run — macOS candidate verify contract made log-loss-proof, system-read layout policy for every tab (2026-11-30)
+
+- **macOS candidate verify step made evidence-loss-proof (run
+  46334120368 root cause)**: hosted, the "Verify the macOS candidate
+  package exists" step concluded failure while emitting NONE of its
+  designed ERROR diagnostics — the collector provably scanned the
+  complete raw job log (the upload step's `##[error]` lines WERE
+  captured) and found no `ERROR:` record from the gate or the verify
+  step, while every upstream gate including `package-macos` (which
+  verifies the zip itself) was green. The no-output red step is the
+  hosted runner log-loss class this repo already recorded (run
+  45678113841). The verify contract no longer trusts the job console:
+  the `package-macos` gate writes a gate-time candidate manifest
+  (bytes + sha256 + zip listing) into `ci-logs/` (uploaded with the
+  log part, `if: always()`), the verify step tees ALL output into
+  `ci-logs/macos-package-verify.log`, an EXIT trap converts any silent
+  death into an `ERROR:` record (matching the collector's `^ERROR:`
+  rule) written to both console and file, exit codes are explicit, and
+  gate-time vs workspace manifest drift is named. A vanish or drift
+  between gate and upload can never again be evidence-less.
+- **System-read layout policy for every tab**: new
+  `frontend/wails/dist/js/layoutpolicy.js` +
+  `css/layoutpolicy.css` — one central policy reads the real
+  environment (workspace container box, layout and visual viewports,
+  virtual-keyboard inset, orientation from the container shape,
+  devicePixelRatio, text scale, pointer/hover modality, safe areas,
+  token breakpoints) and publishes `data-screen` / `data-orientation`
+  / `data-presentation` / `data-keyboard` / `data-pointer` plus
+  `--sheytan-kb-inset` for the CSS compositions. Every destination tab
+  declares a layout profile (auto / prefer-wide / prefer-compact with
+  minimum usable dimensions); a preference may only choose between
+  FEASIBLE presentations and can never force an unusable layout
+  (degraded is recorded with its reason). Presentation switches toggle
+  classes only — panes are never re-created, so state survives
+  rotation/resize/keyboard. No user-agent or device-model detection.
+  The Settings pane gained a "Screen adaptation (live read)" fieldset
+  rendering the live measurement verbatim. The decision algorithm is
+  exercised against the shipped module by the sandbox harness (18
+  checks) — DOM/touch behavior itself is not claimed as verified
+  (no display in this environment).
+
 ## Run 46255704023 repair + feature run — Windows perfmon clock repair, macOS candidate-zip verification, preflight removal, publish-last restructure, music video canvas, tab icons/tooltips, storage cleaner (2026-11-29)
 
 - **Windows go-test gate RED (`package failed: internal/perfmon`) —

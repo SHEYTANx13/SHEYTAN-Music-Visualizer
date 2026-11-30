@@ -1,0 +1,150 @@
+/* Layout-policy compositions (run 46334120368): the CSS layer of the
+ * system-read layout policy (js/layoutpolicy.js). The policy measures
+ * the real environment — container box, layout and visual viewport,
+ * orientation, keyboard, pointer, text scale — and publishes
+ * data-* attributes on <html>. Every rule below keys on those reads;
+ * there is no user-agent or device-model detection anywhere.
+ *
+ * Token authority: colors, spacing, radii and motion come from the
+ * CSS custom properties the token module injects (design/tokens.json).
+ * No palette value is restated here.
+ *
+ * Presentation vocabulary (matches the adaptive.css container layer):
+ *   compact  — portrait-first, single-column, stacked panels
+ *   wide     — landscape workspace, multi-column compositions
+ * The ACTIVE tab's profile decides which feasible presentation is
+ * used; css never second-guesses the policy, it only composes. */
+
+/* ------------------------------------------------------------------ */
+/* Compact presentation: recompose, do not shrink. Single-column       */
+/* hierarchy, full-width forms, stacked action rows.                   */
+/* ------------------------------------------------------------------ */
+
+html[data-presentation="compact"] .card-grid {
+    grid-template-columns: 1fr;
+}
+
+html[data-presentation="compact"] .export-form {
+    grid-template-columns: 1fr;
+}
+
+html[data-presentation="compact"] .export-actions,
+html[data-presentation="compact"] .transport-buttons,
+html[data-presentation="compact"] .download-actions,
+html[data-presentation="compact"] .probe-row {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+html[data-presentation="compact"] .export-actions .btn,
+html[data-presentation="compact"] .transport-buttons button {
+    width: 100%;
+}
+
+html[data-presentation="compact"] .topbar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2, 8px);
+}
+
+/* Compact keeps the 48px touch baseline for primary controls even on
+ * fine-pointer devices (the compact composition implies small boxes
+ * where precision is harder, not smaller targets). */
+html[data-presentation="compact"] .tab,
+html[data-presentation="compact"] .btn,
+html[data-presentation="compact"] .transport-buttons button {
+    min-height: 44px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Wide presentation: use width deliberately. Two-column forms and     */
+/* side-by-side action rows; the music video canvas gets the room.     */
+/* ------------------------------------------------------------------ */
+
+html[data-presentation="wide"] .export-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html[data-presentation="wide"] .dna-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html[data-presentation="wide"] .mv-canvas-frame canvas {
+    max-height: 420px;
+}
+
+html[data-presentation="wide"] .export-actions,
+html[data-presentation="wide"] .download-actions,
+html[data-presentation="wide"] .probe-row {
+    flex-direction: row;
+    align-items: center;
+}
+
+/* ------------------------------------------------------------------ */
+/* Orientation: a portrait container on a desktop-width screen (e.g.   */
+/* a narrow window or a portrait tablet) recomposes to a single        */
+/* column — orientation is read from the container box, not the UA.    */
+/* ------------------------------------------------------------------ */
+
+html[data-orientation="portrait"] .card-grid {
+    grid-template-columns: 1fr;
+}
+
+html[data-orientation="portrait"] .dna-grid {
+    grid-template-columns: 1fr;
+}
+
+/* ------------------------------------------------------------------ */
+/* Virtual keyboard: the policy publishes the real inset as            */
+/* --sheytan-kb-inset; the scroll surface reserves that space so the   */
+/* focused control is never hidden behind the keyboard.                */
+/* ------------------------------------------------------------------ */
+
+html[data-keyboard="open"] .pane {
+    max-height: calc(100vh - 132px - var(--sheytan-kb-inset, 0px));
+}
+
+html[data-keyboard="open"] .statusstrip {
+    display: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Screen-adaptation live readout (Settings pane). The policy renders  */
+/* the real measurement verbatim; the styling stays token-driven.      */
+/* ------------------------------------------------------------------ */
+
+.screen-read-note {
+    margin: 4px 0 8px;
+}
+
+#screen-kv dd {
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+}
+
+#screen-kv div {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+}
+
+#screen-kv dt {
+    flex: 0 0 140px;
+    font-size: 11px;
+    color: var(--c-text-secondary);
+}
+
+#screen-kv dd {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+html[data-presentation="compact"] #screen-kv dt {
+    flex-basis: 112px;
+}
+
+/* No decorative motion on this layer: presentation switches compose
+ * instantly (layout properties are never transitioned), and the
+ * readout is a live region — state changes are communicated by the
+ * announced text, not by animation. */

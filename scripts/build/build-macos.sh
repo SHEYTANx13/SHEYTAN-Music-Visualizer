@@ -293,6 +293,27 @@ PLIST
       }
       zip_bytes="$(wc -c < dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip)"
       echo "candidate zip verified: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip (${zip_bytes} bytes, unzip -t PASS)"
+      # RUN 46334120368 repair: hosted, the zip verified HERE vanished (or
+      # the verify step lost its output window) before the upload step, and
+      # the verify step concluded failure WITHOUT emitting any of its named
+      # diagnostics - the collector provably scanned the complete raw job
+      # log (the upload step ##[error] lines WERE captured) and found no
+      # ERROR: record from the gate or the verify step. The gate therefore
+      # also writes a DURABLE gate-time manifest (bytes + sha256 + zip
+      # listing) into ci-logs/, which the macOS log-part artifact uploads
+      # with if:always(). The pre-upload verify step compares this manifest
+      # against the workspace copy: a vanish or drift between the gate and
+      # the upload can never again be evidence-less. ci-logs exists (the
+      # script mkdirs it before the gates).
+      {
+        echo "candidate: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip"
+        echo "bytes: ${zip_bytes}"
+        echo "sha256: $(shasum -a 256 dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip | awk '{print $1}')"
+        echo "verified_utc: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+        echo "zip listing (first entries):"
+        unzip -l dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip | head -12
+      } > ci-logs/macos-candidate-manifest.txt
+      echo "gate-time candidate manifest written: ci-logs/macos-candidate-manifest.txt"
     ' || fail_gate package-macos
   else
     skip_gate package-macos "executable build failed"
