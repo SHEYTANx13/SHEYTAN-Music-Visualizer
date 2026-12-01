@@ -25,6 +25,18 @@
     /* Safe-area aware compact chrome (landscape phones / notches). */
     padding-left: max(16px, env(safe-area-inset-left));
     padding-right: max(16px, env(safe-area-inset-right));
+    /* RUN 46550921922 task 4 (keep the top navigation menu visible):
+     * the destination strip sticks directly BELOW the sticky top
+     * command bar — the full navigation chrome stays reachable at
+     * every scroll depth. The offset is the measured topbar height
+     * (--sheytan-chrome-top, set by js/scrolllock.js and refreshed by
+     * its ResizeObserver so text scaling and wraps stay correct); the
+     * fallback keeps the strip pinned to the top edge if the chrome
+     * variable is ever missing. z-index: below the topbar (40), above
+     * all pane content. */
+    position: sticky;
+    top: var(--sheytan-chrome-top, 0px);
+    z-index: 30;
 }
 
 /* Vertical/compact presentation: the strip becomes a horizontally

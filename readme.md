@@ -292,6 +292,12 @@ Keyboard: **Space** play/pause, **←/→** seek, **F11** fullscreen toggle,
 
 1. **Import Audio…** — pick a WAV/MP3/FLAC/Ogg file. Import runs in the
    background (real progress; cancellable) and writes the canonical cache.
+   The Studio pane and the status strip report the OBSERVED outcome —
+   the current track name once it is loaded, "decoding and analyzing"
+   while the import is in flight, or an honest cancelled/refused state
+   with the typed reason (run 46550921922: the Library and Studio
+   surfaces refresh while an import can still be in flight, so a
+   successful import is always visible without a reload).
 2. The analyzer starts automatically; the transport shows the analysis
    state and the Song DNA line reports **measured** features (brightness,
    warmth, punch, drive, loudness) plus the suggested mode.

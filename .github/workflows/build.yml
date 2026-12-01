@@ -1211,6 +1211,15 @@ jobs:
               while IFS= read -r jl; do
                 [ -n "$jl" ] && printf 'ERROR: lane journal: %s\n' "$jl"
               done < ci-logs/macos-lane-progress.txt
+              # RUN 46550921922 repair (the between-journal-writes death
+              # class): a lane can die AFTER a DONE write and BEFORE the
+              # next START write, leaving a CLOSED journal with no open
+              # START to name. The LAST journal line then pins the death
+              # window exactly — emit it as its own record, always.
+              last_line="$(tail -n 1 ci-logs/macos-lane-progress.txt 2>/dev/null || true)"
+              if [ -n "$last_line" ]; then
+                printf 'ERROR: macOS lane last journal line: %s\n' "$last_line"
+              fi
               last_open="$(awk '{ if ($2 == "START") { last = $3; open = 1 } else { open = 0 } } END { if (open == 1) print last; else print "" }' ci-logs/macos-lane-progress.txt)"
               if [ -n "$last_open" ]; then
                 echo "ERROR: macOS lane died at or below gate '$last_open' (last journal START without a DONE/FAILRC/SKIP); the build step's own records were lost with its console segment or the step was killed mid-gates — the gate-time evidence artifact preserves the journal and any gate results"

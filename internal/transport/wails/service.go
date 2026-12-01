@@ -229,6 +229,12 @@ type SheytanService struct {
 	// reports); projects and exports are structurally untouchable.
 	maintOnce    sync.Once
 	maintCleaner *maintenance.Cleaner
+
+	// ui owns the UI runtime-error intake state (run 46550921922 task
+	// 2): the per-key dedupe window and the per-session record budget
+	// for POST /api/uilog (service_uilog.go). Per-instance, never a
+	// package global, so tests and shells stay isolated.
+	ui *uiLogState
 }
 
 // NewService builds the facade over the given studio. A nil studio is
@@ -1008,6 +1014,16 @@ func NewAssetHandler(svc *SheytanService) http.Handler {
 	})
 	api.HandleFunc("POST /api/maintenance/clean", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, svc.CleanMaintenance())
+	})
+
+	// UI runtime-error intake (run 46550921922 task 2): the frontend
+	// posts uncaught exceptions, unhandled rejections and console
+	// error/warning records here; they are written through the LIVE
+	// application log with the same severity/component/timestamp line
+	// contract as the Go-side records (service_uilog.go). Bounded,
+	// deduped, and honest when refused.
+	api.HandleFunc("POST /api/uilog", func(w http.ResponseWriter, r *http.Request) {
+		serveUILog(svc, w, r)
 	})
 
 	// Unknown /api paths are an explicit 404 JSON error, never an

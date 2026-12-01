@@ -69,6 +69,31 @@ body {
     min-height: 100%;
 }
 
+/* RUN 46550921922 task 3 (vertical-only application scrolling): the
+ * application is a single vertical page. Horizontal page scrolling is
+ * structurally dead at the root scroller:
+ *   - overflow-x: clip (not hidden — clip does NOT create a scroll
+ *     container, so position: sticky chrome and programmatic vertical
+ *     scrolling keep working; hidden would break both in some engines);
+ *   - overscroll-behavior-x: none kills touch/trackpad horizontal
+ *     rubber-banding at the root.
+ * Component-INTERNAL horizontal scrollers (tab strip, wide tables,
+ * log tail) are unaffected: the clip applies only to html/body. The
+ * JS wheel guard (js/scrolllock.js) and the scrollX pin are the
+ * second and third independent layers. */
+html,
+body.scroll-vertical-only,
+html.scroll-vertical-only {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+}
+
+/* NOTE (run 46550921922): overflow-y deliberately stays at its default.
+ * A `body { overflow-y: auto }` rule would turn the body into its own
+ * scroll container and BREAK the sticky chrome (verified in the
+ * rendered check: the top bar stopped pinning). The document root is
+ * the single vertical scroller. */
+
 body {
     display: flex;
     flex-direction: column;

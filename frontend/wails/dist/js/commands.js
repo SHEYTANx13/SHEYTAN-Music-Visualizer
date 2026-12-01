@@ -10,8 +10,45 @@
 import { postCommand, showAPIError, setStatus } from "./api.js";
 import { $, setText } from "./dom.js";
 import { state } from "./state.js";
-import { loadSettings, loadTransport, setIntensityChangeHandler, setPresetApplyHandler } from "./loaders.js";
+import { loadLibrary, loadSettings, loadTransport, setIntensityChangeHandler, setPresetApplyHandler } from "./loaders.js";
 import { loadMeshPlan } from "./meshpane.js";
+
+/* RUN 46550921922 task 6 (restore music attach/import — honest
+ * feedback): after an import command finishes, the LIBRARY surface is
+ * refreshed IMMEDIATELY and the status strip reports the OBSERVED
+ * truth (track name / decoding in progress / nothing loaded). The
+ * previous contract set a static "native dialog handled" message and
+ * never refreshed the Library pane (it is not part of the 2 s tick),
+ * so a SUCCESSFUL import left the Studio pane saying "No track
+ * loaded" — the user had no way to see the import had worked.
+ * libraryNeedsPolling keeps the Library pane refreshing only while an
+ * import can still be in flight (bounded: 6 s beyond the last
+ * in-progress observation), never a permanent poll. */
+let importPollUntil = 0;
+
+export function libraryNeedsPolling() {
+    if (state.library && state.library.importing) {
+        importPollUntil = Date.now() + 6000;
+        return true;
+    }
+    return Date.now() < importPollUntil;
+}
+
+async function reportImportOutcome() {
+    try {
+        await loadLibrary();
+    } catch {
+        /* loadLibrary surfaces its own error state. */
+    }
+    const lib = state.library;
+    if (lib && lib.importing) {
+        setStatus("import started: decoding and analyzing the selected file (live state in the Library tab)");
+    } else if (lib && lib.trackLoaded && lib.trackName) {
+        setStatus(`import ok — current track: ${lib.trackName}`);
+    } else {
+        setStatus("import finished with no track loaded (the selection was cancelled, or the file was refused — see the Diagnostics log)");
+    }
+}
 
 export async function runCommand(id, args) {
     try {
@@ -27,7 +64,12 @@ export async function runCommand(id, args) {
             // config-driven surfaces (no polling loop).
             await loadMeshPlan();
         }
-        if (id === "import.audio") setStatus("import: native dialog handled by the OS");
+        if (id === "import.audio") {
+            // RUN 46550921922 task 6: the dialog blocked this POST until
+            // the user picked (or cancelled); the library snapshot is
+            // the observed truth about what happened next.
+            await reportImportOutcome();
+        }
         if (id === "export.start") setStatus("export: destination chosen, job handed to the export lane");
         if (id === "diagnostics.export") setStatus("diagnostics: bundle written — attach it to your bug report");
         // Panes that show command-adjacent state refresh lazily via the
@@ -35,6 +77,11 @@ export async function runCommand(id, args) {
     } catch (err) {
         showAPIError(err.message);
         setStatus(`command failed: ${id} — ${err.message}`);
+        // A refused import refreshes the library too, so the pane never
+        // claims a stale success after a typed failure.
+        if (id === "import.audio") {
+            try { await loadLibrary(); } catch { /* already surfaced */ }
+        }
     }
 }
 

@@ -406,6 +406,15 @@
                 <dl id="screen-kv" class="kv" aria-live="polite"></dl>
             </fieldset>
             <fieldset class="settings-group">
+                <legend>First-run display settings</legend>
+                <p class="note">The first launch of the app detected this device&rsquo;s display resolution, scale (DPI), text-scale preference and reduced-motion setting, and applied the typography scale and layout hints from that snapshot. Later runs keep the stored baseline and never overwrite anything you customize; the button re-baselines deliberately (a user action) when the display or accessibility settings changed.</p>
+                <dl id="firstrun-kv" class="kv" aria-live="polite"></dl>
+                <div class="probe-row">
+                    <button type="button" id="cmd-firstrun-redetect" class="btn">Re-detect display settings now</button>
+                    <span id="firstrun-state" class="status-chip" role="status" aria-live="polite">stored baseline in use</span>
+                </div>
+            </fieldset>
+            <fieldset class="settings-group">
                 <legend>Renderer preference (read-only evidence)</legend>
                 <p class="note" id="renderer-pref-note"></p>
             </fieldset>

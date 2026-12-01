@@ -38,6 +38,10 @@ set -Eeuo pipefail
 # sourced contract or the toolchain section kills the script before the
 # first journaled gate. The verify step re-emits this journal as
 # extract-visible ERROR records (the surviving-witness contract).
+# RUN 46550921922 repair: the pin's target directory may not exist yet
+# on a clean local tree (hosted, bootstrap-logs.sh created it earlier);
+# create it so the pre-source pin always lands.
+mkdir -p "${GITHUB_WORKSPACE:-.}/ci-logs" 2>/dev/null || true
 printf '%s LANE-START build-macos.sh sourced; workspace=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${GITHUB_WORKSPACE:-unset}" >> "${GITHUB_WORKSPACE:-.}/ci-logs/macos-lane-progress.txt" 2>/dev/null || true
 
 # RUN 46188188887 loud-death evidence contract, sourced FIRST — before
@@ -109,6 +113,15 @@ journal() {
 LANE_JOURNAL="$PWD/ci-logs/macos-lane-progress.txt"
 mkdir -p "$(dirname "$LANE_JOURNAL")"
 : > "$LANE_JOURNAL"
+# RUN 46550921922 repair: the truncation above erased the pre-source
+# LANE-START pin (written at the very top of this script, BEFORE
+# loud-death.sh sourcing). Re-write the pin AFTER the truncation so
+# "the script body was reached and the journal initialized" stays
+# file-backed evidence for the verify step. The pre-source pin keeps
+# its own evidence role for deaths between the two writes: the journal
+# then carries ONLY that pin — the precise signature of a pre-init
+# death, never a blank journal.
+journal LANE-START "build-macos.sh journal initialized (pre-source pin written before loud-death.sh sourcing)"
 
 # ci_capture_journaled wraps ci_capture with the journal (same
 # arguments, same return code, same CI_CAPTURE_EXIT contract). Env
@@ -205,169 +218,19 @@ else
   # gate verdict).
   note "parity gates (race/export/audio/gpu/gui-smoke) run as build-macos workflow steps; see the job log for their authoritative gate records"
 
+  # RUN 46550921922 REPAIR (the four-run red signature): the package
+  # gate body moved to scripts/build/package-macos-app.sh. The former
+  # single-quoted bash -c argument shattered at embedded awk apostrophes,
+  # exposing bare $2/$1 to this script's `set -u`: bash died at the gate
+  # call BEFORE the package journal START, and on the hosted bash 3.2 the
+  # death carried EXIT STATUS 0 — the step then reported success with NO
+  # dist/, NO candidate zip, NO manifest and NO package gate record. A
+  # file invocation cannot shatter; the journal pin below names the guard
+  # decision so any death in this window is extract-visible.
+  journal REACHED "post-build guard: GUI_EXE_OK=$GUI_EXE_OK product_exe=$([ -f bin/sheytan-music-visualizer ] && echo present || echo missing)"
   if [ "$GUI_EXE_OK" -eq 1 ] && [ -f bin/sheytan-music-visualizer ]; then
-    ci_capture_journaled "$JOB" package-macos bash -c '
-      set -Eeuo pipefail
-      mkdir -p dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS dist/SHEYTAN-Music-Visualizer.app/Contents/Resources
-      # RUN 45297707372 ship-the-shell: CFBundleExecutable is the native
-      # Go-Gui shell (the binary that actually opens the window); the
-      # CLI authority ships beside it as the scripting companion.
-      cp bin/app-wails dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/SHEYTAN-Music-Visualizer
-      cp bin/sheytan-music-visualizer dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/sheytan-music-visualizer-cli
-      chmod +x dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/SHEYTAN-Music-Visualizer
-      chmod +x dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/sheytan-music-visualizer-cli
-      # Shell icon: build icon.icns from the tracked iconset with
-      # iconutil (present on every macOS runner). A missing iconutil is
-      # recorded, never faked - the bundle then ships without an icon
-      # and the gate records the honest state.
-      # RUN 45347124889 repair: iconutil REFUSES an iconset whose file
-      # dimensions contradict the documented Apple iconset table (the
-      # tracked set shipped icon_512x512@2x.png at 512x512, missed five
-      # canonical names and carried a non-standard icon_64x64.png; the
-      # opaque iconutil failure produced NO artifact). The set is now
-      # validated file-by-file BEFORE iconutil runs, so a regression is
-      # a precise per-file diagnostic, never an opaque exit code.
-      if command -v iconutil >/dev/null 2>&1; then
-        set -- icon_16x16.png:16 icon_16x16@2x.png:32 icon_32x32.png:32 \
-          icon_32x32@2x.png:64 icon_128x128.png:128 icon_128x128@2x.png:256 \
-          icon_256x256.png:256 icon_256x256@2x.png:512 icon_512x512.png:512 \
-          icon_512x512@2x.png:1024
-        icon_err=0
-        for entry in "$@"; do
-          name="${entry%%:*}"
-          want="${entry##*:}"
-          file="assets/icon/iconset/$name"
-          if [ ! -f "$file" ]; then
-            echo "ERROR: iconset is missing the required entry $name (documented Apple iconset table)"
-            icon_err=1
-            continue
-          fi
-          dims="$(sips -g pixelWidth -g pixelHeight "$file" 2>/dev/null | awk '/pixelWidth/{w=$2} /pixelHeight/{h=$2} END{print w "x" h}')"
-          if [ "$dims" != "${want}x${want}" ]; then
-            echo "ERROR: iconset entry $name is ${dims:-unreadable}px, must be ${want}x${want}px (iconutil rejects a dimension mismatch)"
-            icon_err=1
-          fi
-        done
-        extra=""
-        for f in assets/icon/iconset/*; do
-          case "$(basename "$f")" in
-            icon_16x16.png|icon_16x16@2x.png|icon_32x32.png|icon_32x32@2x.png|icon_128x128.png|icon_128x128@2x.png|icon_256x256.png|icon_256x256@2x.png|icon_512x512.png|icon_512x512@2x.png) ;;
-            *) extra="$extra $(basename "$f")" ;;
-          esac
-        done
-        if [ -n "$extra" ]; then
-          echo "ERROR: iconset carries non-canonical entries (must be exactly the documented table):$extra"
-          icon_err=1
-        fi
-        if [ "$icon_err" -ne 0 ]; then
-          echo "ERROR: tracked macOS iconset does not satisfy the iconutil contract; fix assets/icon/iconset via scripts/assets/gen_icon.py"
-          exit 1
-        fi
-        echo "iconset validated: 10 canonical entries, dimensions match the documented table"
-        # RUN 45455106994 repair (the run-45347124889 follow-up): the
-        # iconutil contract requires the SOURCE DIRECTORY ITSELF to be a
-        # ".iconset" folder - the tool takes only specially named folders
-        # (Apple iconset contract). The previous gate pointed iconutil at
-        # assets/icon/iconset (no .iconset suffix), so even after the
-        # dimension repair of run 45347124889 the conversion still failed
-        # opaquely and the job again produced NO .app.zip. The tracked
-        # directory is copied to a properly named dist/AppIcon.iconset and
-        # converted from there; every failure mode now carries its own
-        # explicit ERROR line instead of an opaque exit under pipefail.
-        # NOTE: this gate body is a single-quoted bash -c argument; no
-        # apostrophe may appear anywhere in it.
-        icns_out="dist/SHEYTAN-Music-Visualizer.app/Contents/Resources/AppIcon.icns"
-        rm -rf dist/AppIcon.iconset
-        cp -R assets/icon/iconset dist/AppIcon.iconset
-        if [ ! -f dist/AppIcon.iconset/icon_16x16.png ]; then
-          echo "ERROR: dist/AppIcon.iconset copy is incomplete (cp -R failed); listing:" >&2
-          ls -la dist/AppIcon.iconset >&2 || true
-          exit 1
-        fi
-        icon_err=0
-        iconutil -c icns dist/AppIcon.iconset -o "$icns_out" 2>&1 || icon_err=$?
-        if [ "$icon_err" -ne 0 ]; then
-          echo "ERROR: iconutil -c icns failed with exit code $icon_err (source dist/AppIcon.iconset, output $icns_out)"
-          echo "       the iconset folder must be named *.iconset and carry exactly the documented Apple table"
-          exit 1
-        fi
-        rm -rf dist/AppIcon.iconset
-        if [ ! -s "$icns_out" ]; then
-          echo "ERROR: AppIcon.icns missing or empty after iconutil reported success ($icns_out)"
-          exit 1
-        fi
-        echo "icon.icns built from the tracked iconset via dist/AppIcon.iconset (iconutil, .iconset-named source)"
-      else
-        echo "iconutil UNAVAILABLE on this runner; the bundle ships without an icon (honestly recorded)"
-      fi
-      cat > dist/SHEYTAN-Music-Visualizer.app/Contents/Info.plist <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>SHEYTAN Music Visualizer</string>
-  <key>CFBundleDisplayName</key><string>SHEYTAN Music Visualizer</string>
-  <key>CFBundleIdentifier</key><string>com.sheytan.music-visualizer</string>
-  <key>CFBundleExecutable</key><string>SHEYTAN-Music-Visualizer</string>
-  <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>BETA</string>
-  <key>CFBundleVersion</key><string>BETA</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
-  <key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-PLIST
-      # Unsigned TEST build: labeled honestly here and in the job summary.
-      echo "macOS package: UNSIGNED TEST BUILD (no codesign/notarization claim)"
-      ( cd dist && zip -qry SHEYTAN-Music-Visualizer-macos-arm64.app.zip SHEYTAN-Music-Visualizer.app )
-      ls -l dist/
-      test -f dist/SHEYTAN-Music-Visualizer.app/Contents/Info.plist
-      test -f dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/SHEYTAN-Music-Visualizer
-      # RUN 45297707372: the bundle executable must be the SHELL, not
-      # the CLI authority (the CLI never opens a window).
-      test -s dist/SHEYTAN-Music-Visualizer.app/Contents/MacOS/sheytan-music-visualizer-cli
-      # RUN 46255704023 repair (the hosted upload found NO file at
-      # dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip while every
-      # gate — including this one — was green): the gate previously
-      # verified the BUNDLE contents but never THE ZIP ITSELF, so a
-      # green gate could not prove the candidate exists. The gate now
-      # verifies the archive: existence, non-zero size, real zip
-      # integrity (unzip -t) and its byte size echoed into the log so
-      # the consolidated report carries the evidence. A green package
-      # gate can no longer exist without a verified candidate zip.
-      test -s dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip || {
-        echo "ERROR: candidate zip MISSING or EMPTY after packaging (dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip)"
-        exit 1
-      }
-      unzip -t dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip >/dev/null || {
-        echo "ERROR: candidate zip FAILED the integrity test (unzip -t); the archive is unusable"
-        exit 1
-      }
-      zip_bytes="$(wc -c < dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip)"
-      echo "candidate zip verified: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip (${zip_bytes} bytes, unzip -t PASS)"
-      # RUN 46334120368 repair: hosted, the zip verified HERE vanished (or
-      # the verify step lost its output window) before the upload step, and
-      # the verify step concluded failure WITHOUT emitting any of its named
-      # diagnostics - the collector provably scanned the complete raw job
-      # log (the upload step ##[error] lines WERE captured) and found no
-      # ERROR: record from the gate or the verify step. The gate therefore
-      # also writes a DURABLE gate-time manifest (bytes + sha256 + zip
-      # listing) into ci-logs/, which the macOS log-part artifact uploads
-      # with if:always(). The pre-upload verify step compares this manifest
-      # against the workspace copy: a vanish or drift between the gate and
-      # the upload can never again be evidence-less. ci-logs exists (the
-      # script mkdirs it before the gates).
-      {
-        echo "candidate: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip"
-        echo "bytes: ${zip_bytes}"
-        echo "sha256: $(shasum -a 256 dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip | awk '{print $1}')"
-        echo "verified_utc: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-        echo "zip listing (first entries):"
-        unzip -l dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip | head -12
-      } > ci-logs/macos-candidate-manifest.txt
-      echo "gate-time candidate manifest written: ci-logs/macos-candidate-manifest.txt"
-    ' || fail_gate package-macos
+    ci_capture_journaled "$JOB" package-macos bash scripts/build/package-macos-app.sh ||
+      fail_gate package-macos
   else
     skip_gate package-macos "executable build failed"
   fi

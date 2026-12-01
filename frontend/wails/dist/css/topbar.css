@@ -16,6 +16,17 @@
     border-bottom: 1px solid var(--c-line-divider);
     -webkit-user-select: none;
     user-select: none;
+    /* RUN 46550921922 task 4 (keep the top navigation menu visible):
+     * the top command/title bar and the destination strip below it
+     * stay visible through the whole vertical scroll. Sticky (not
+     * fixed) — the chrome occupies its natural flow slot, so there is
+     * no layout jump and no overlap at the top of the page; the
+     * z-index keeps the chrome above pane content while the workspace
+     * scrolls under it. The opaque background prevents see-through
+     * ghosting of scrolled content. */
+    position: sticky;
+    top: 0;
+    z-index: 40;
 }
 
 .brand {

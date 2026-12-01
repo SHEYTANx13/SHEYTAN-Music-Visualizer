@@ -94,6 +94,64 @@ anywhere. The Settings pane renders the live measurement verbatim
 decorative motion on this layer; layout properties are never
 transitioned.
 
+## Scroll and chrome contract (run 46550921922 tasks 3-4)
+
+The application is a single vertical page with ONE root scroller (the
+document), and the horizontal axis of that root scroller is locked:
+
+- **Vertical-only scrolling** — `overflow-x: clip` (never `hidden`:
+  clip does not create a scroll container, so sticky chrome and
+  programmatic vertical scrolling keep working) plus
+  `overscroll-behavior-x: none` on html/body; a page-level wheel guard
+  (js/scrolllock.js) neutralizes horizontal-dominant gestures; a
+  scrollX pin corrects residual drift and reports it through the
+  runtime log. Component-INTERNAL horizontal scrollers — the compact
+  tab strip, the log tail, wide tables — keep their native
+  interaction; the lock touches only the root scroller.
+- **Sticky navigation chrome** — the top command bar and the
+  destination strip stay visible at every scroll depth
+  (`position: sticky`; opaque surfaces, deliberate z-layering). The
+  strip pins directly BELOW the bar via the measured
+  `--sheytan-chrome-top` variable, refreshed by a ResizeObserver so
+  text scaling and rewraps never misplace it. Sticky (not fixed)
+  means the chrome keeps its natural flow slot: no layout jump, no
+  overlap at the top, no padding compensation anywhere.
+
+## First-run display and typography detection (run 46550921922 task 5)
+
+The FIRST launch reads the real display environment — screen
+resolution, devicePixelRatio (DPI scaling), the OS text-scale
+preference (root font size vs the 16px baseline) and the reduced-motion
+accessibility preference — and persists it as a versioned snapshot
+(`sheytan.firstrun.v1`, localStorage). The snapshot applies a BOUNDED
+typography scale (0.85x-1.5x of the 16px base — an OS text scale can
+never double-scale a WebView that already applies its own zoom) and
+carries `data-firstrun-*` hints on `<html>` for first-paint sizing.
+Safe defaults: when screen metrics are unavailable, nothing is scaled
+and the token-driven layout stands as-is. Later runs apply the STORED
+baseline and never overwrite user customization; the Settings pane
+renders the snapshot verbatim (`#firstrun-kv`) and a button re-baselines
+as a deliberate USER action. Live display changes (window moved to
+another monitor, OS scale changed) are handled by the live layout
+policy above — not by re-baselining the snapshot.
+
+## UI error capture into the runtime log (run 46550921922 task 2)
+
+Uncaught exceptions, unhandled promise rejections and console
+error/warning output are captured (js/uilog.js) and posted to
+`POST /api/uilog` (internal/transport/wails/service_uilog.go), which
+writes each record through the LIVE application log with the same
+severity/component/timestamp line contract as the Go records — UI
+errors are traceable in the Diagnostics log tail next to backend
+errors. The intake is bounded and deduped on BOTH sides (client
+counting + a token bucket; a server-side dedupe window plus a hard
+256-record session budget with one honest exhaustion warning). Payloads
+carry error text, source file:line and counts only — no user content,
+no paths, no credentials; the ASCII log handler redacts
+credential-shaped material at write time. A refused record is surfaced
+once in the status strip ("kept locally only") and never crashes the
+shell.
+
 ## Mesh tab (mesh computing — disabled SOON placeholder)
 
 The Mesh tab is a disabled SOON destination since run 46433482212

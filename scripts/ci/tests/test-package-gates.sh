@@ -25,6 +25,12 @@
 #       nested archive, or a file over the per-file budget. Pure bash +
 #       python3 + tar — runs on ANY host, so it executes BEFORE the pwsh
 #       availability check (P1-P10 need pwsh; P11 never does).
+#   P12 macOS package-gate regression (RUN 46550921922): the macOS
+#       packaging gate body lives in scripts/build/package-macos-app.sh
+#       (never again an inline single-quoted bash -c body, whose embedded
+#       awk apostrophes shattered the quote chain and silently killed the
+#       hosted lane) and runs END-TO-END on any host with zip/unzip/
+#       shasum, producing a verified candidate zip + gate-time manifest.
 #
 # Exit code 0 = every fixture PASS; nonzero = at least one FAILED.
 # A fixture that cannot run on this host (pwsh missing) is reported
@@ -178,6 +184,72 @@ P11PY
   fi
 else
   report "NOT RUN" "P11" "python3/tar unavailable on this host"
+fi
+
+# ---------------------------------------------------------------------------
+# P12 — macOS package-gate regression (RUN 46550921922, pure bash — runs on
+# ANY host, no macOS required). The package-macos gate body used to be ONE
+# single-quoted `bash -c '<body>'` argument inside build-macos.sh; embedded
+# awk apostrophes shattered the quote chain, bare $2/$1 hit `set -u`, and —
+# on the hosted macOS bash 3.2 — the death exited 0, so the lane reported
+# SUCCESS while producing NO candidate zip (the four-run red signature).
+#
+#   M1  build-macos.sh invokes the gate as a FILE and carries no line
+#       ending with `bash -c '` (the shattered-body pattern is gone).
+#   M2  package-macos-app.sh is executable, bash -n clean, and still
+#       carries the zip verification + gate-time manifest contract.
+#   M3  FUNCTIONAL: with a dummy product + CLI and the tracked iconset,
+#       the packaging script runs end-to-end on this host (iconutil is
+#       honestly skipped off-macOS), produces the candidate zip, passes
+#       unzip -t, and writes the gate-time manifest.
+# ---------------------------------------------------------------------------
+if command -v zip >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1 && command -v shasum >/dev/null 2>&1; then
+  MACOS_SH="$REPO_ROOT/scripts/build/build-macos.sh"
+  PKG_SH="$REPO_ROOT/scripts/build/package-macos-app.sh"
+  # M1: file invocation, shattered-body pattern gone.
+  if grep -q 'ci_capture_journaled "$JOB" package-macos bash scripts/build/package-macos-app.sh' "$MACOS_SH" \
+     && ! grep -q "bash -c '$" "$MACOS_SH" \
+     && ! grep -q "bash -c '[[:space:]]*$" "$MACOS_SH"; then
+    report PASS "P12-M1" "package gate invoked as a file; no multi-line single-quoted bash -c body remains in build-macos.sh"
+  else
+    report FAIL "P12-M1" "build-macos.sh must invoke package-macos via scripts/build/package-macos-app.sh with no inline single-quoted body"
+  fi
+  # M2: the packaging script is executable, syntax-clean, contract-complete.
+  if [ -x "$PKG_SH" ] && bash -n "$PKG_SH" 2>"$T/p12b.log" \
+     && grep -q "candidate zip verified: dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" "$PKG_SH" \
+     && grep -q "ci-logs/macos-candidate-manifest.txt" "$PKG_SH"; then
+    report PASS "P12-M2" "package-macos-app.sh executable, bash -n clean, zip+manifest contract present"
+  else
+    report FAIL "P12-M2" "package-macos-app.sh must be executable, syntax-clean, and verify the zip + write the manifest"; sed 's/^/    /' "$T/p12b.log" 2>/dev/null
+  fi
+  # M3: functional end-to-end run of the packaging body (Linux-safe path:
+  # iconutil absent -> honest iconless bundle branch; mkdir/cp/plist/zip
+  # work on every host). The script resolves its CWD to the repo root, so
+  # the dummy product/CLI are staged AT the repo root bin/ and restored
+  # afterwards; dist/ and the manifest are cleaned up too.
+  P12DIR="$T/p12"
+  mkdir -p "$REPO_ROOT/bin" "$REPO_ROOT/ci-logs"
+  for _b in app-wails sheytan-music-visualizer; do
+    if [ -f "$REPO_ROOT/bin/$_b" ]; then mv "$REPO_ROOT/bin/$_b" "$P12DIR/keep-$_b" 2>/dev/null || cp "$REPO_ROOT/bin/$_b" "$P12DIR/keep-$_b"; fi
+    printf 'MZ-dummy-%s' "$_b" > "$REPO_ROOT/bin/$_b"
+  done
+  if bash "$PKG_SH" >"$T/p12c.log" 2>&1; then
+    if [ -s "$REPO_ROOT/dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" ] \
+       && unzip -t "$REPO_ROOT/dist/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" >"$T/p12c-zip.log" 2>&1 \
+       && grep -q "sha256:" "$REPO_ROOT/ci-logs/macos-candidate-manifest.txt" 2>/dev/null; then
+      report PASS "P12-M3" "packaging body ran end-to-end: candidate zip verified (unzip -t PASS) and gate-time manifest written"
+    else
+      report FAIL "P12-M3" "packaging script exited 0 but the zip/manifest evidence is missing"; sed 's/^/    /' "$T/p12c.log"
+    fi
+  else
+    report FAIL "P12-M3" "packaging script failed on this host"; sed 's/^/    /' "$T/p12c.log"
+  fi
+  rm -rf "$REPO_ROOT/dist" "$REPO_ROOT/ci-logs/macos-candidate-manifest.txt"
+  for _b in app-wails sheytan-music-visualizer; do
+    if [ -f "$P12DIR/keep-$_b" ]; then mv "$P12DIR/keep-$_b" "$REPO_ROOT/bin/$_b"; else rm -f "$REPO_ROOT/bin/$_b"; fi
+  done
+else
+  report "NOT RUN" "P12" "zip/unzip/shasum unavailable on this host"
 fi
 
 if [ -z "$PWSH_BIN" ]; then

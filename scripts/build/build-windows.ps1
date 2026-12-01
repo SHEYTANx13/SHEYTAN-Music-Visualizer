@@ -1116,7 +1116,21 @@ if ($exeOk) {
         Write-Output "extracted SHEYTAN-MV.exe: GUI subsystem + .rsrc resource verified from the archived bytes"
         # 4. Runtime contract on the EXTRACTED binary via the robust
         #    runner: real exit codes, captured streams, machine-readable
-        #    self-check file. The package must RUN, not merely exist.
+        #    build metadata. The package must RUN, not merely exist.
+        #    RUN 46550921922 REPAIR (the hosted Windows red lane): this
+        #    gate previously ran --self-check/--self-check-out on the
+        #    extracted PRODUCT - a flag set that exists ONLY on the
+        #    CI-only CLI authority (cmd/sheytan-music-visualizer), never
+        #    on the product shell (cmd/app-wails). Go's flag package
+        #    rejected the unknown flag with exit code 2 and the lane
+        #    failed deterministically ("extracted EXE --self-check exited
+        #    with 2"). The extracted product's runtime contract is its
+        #    OWN supported surface: --version plus the STABLE
+        #    --build-info-json machine contract - now verified on EVERY
+        #    run (not only when CI metadata is injected), with truthful
+        #    local-default assertions outside CI. The foundation
+        #    self-check remains the CLI authority's gate (run-self-check)
+        #    and stays there.
         $verRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--version") -TimeoutSeconds 120
         if ($verRun.Error -ne "") {
             Write-Output "ERROR: extracted EXE --version observation incomplete: $($verRun.Error)"
@@ -1129,62 +1143,58 @@ if ($exeOk) {
         }
         $verLine = ($verRun.StdOut | Select-Object -First 1)
         Write-Output "extracted EXE version line: $verLine"
+        $xjsonRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--build-info-json") -TimeoutSeconds 120
+        if ($xjsonRun.Error -ne "") {
+            Write-Output "ERROR: extracted EXE --build-info-json observation incomplete: $($xjsonRun.Error)"
+            & $cleanup; exit 1
+        }
+        Write-Output ("extracted EXE --build-info-json exit code: {0}" -f $xjsonRun.ExitCode)
+        if ($xjsonRun.ExitCode -ne 0) {
+            Write-Output "ERROR: extracted EXE --build-info-json exited with $($xjsonRun.ExitCode)"
+            & $cleanup; exit $xjsonRun.ExitCode
+        }
+        $xjsonLine = ($xjsonRun.StdOut | Select-Object -First 1)
+        Write-Output "extracted EXE build-info-json observed: $xjsonLine"
+        $xsnap = $null
+        try {
+            $xsnap = $xjsonLine | ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            Write-Output "ERROR: extracted EXE --build-info-json output is not one valid JSON object: $xjsonLine"
+            & $cleanup; exit 1
+        }
+        if ($null -eq $xsnap -or [string]::IsNullOrEmpty($xsnap.commit) -or [string]::IsNullOrEmpty($xsnap.version)) {
+            Write-Output "ERROR: extracted EXE --build-info-json snapshot is missing the required version/commit fields"
+            & $cleanup; exit 1
+        }
         if ($env:SHEYTAN_BUILD_COMMIT -and -not [string]::IsNullOrWhiteSpace($env:SHEYTAN_BUILD_COMMIT)) {
             # RUN 46188188887 repair: commit identity is verified through
             # the machine-readable JSON contract of the EXTRACTED binary,
             # not the human version line (the commit is deliberately
             # absent there since run 46168717789).
             $want = $env:SHEYTAN_BUILD_COMMIT.Trim()
-            $xjsonRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--build-info-json") -TimeoutSeconds 120
-            if ($xjsonRun.Error -ne "") {
-                Write-Output "ERROR: extracted EXE --build-info-json observation incomplete: $($xjsonRun.Error)"
-                & $cleanup; exit 1
-            }
-            if ($xjsonRun.ExitCode -ne 0) {
-                Write-Output "ERROR: extracted EXE --build-info-json exited with $($xjsonRun.ExitCode)"
-                & $cleanup; exit $xjsonRun.ExitCode
-            }
-            $xjsonLine = ($xjsonRun.StdOut | Select-Object -First 1)
-            Write-Output "extracted EXE build-info-json observed: $xjsonLine"
-            $xsnap = $null
-            try {
-                $xsnap = $xjsonLine | ConvertFrom-Json -ErrorAction Stop
-            }
-            catch {
-                Write-Output "ERROR: extracted EXE --build-info-json output is not one valid JSON object: $xjsonLine"
-                & $cleanup; exit 1
-            }
-            if ($null -eq $xsnap -or [string]::IsNullOrEmpty($xsnap.commit)) {
-                Write-Output "ERROR: extracted EXE --build-info-json snapshot is missing the commit field"
-                & $cleanup; exit 1
-            }
             if ($xsnap.commit -cne $want) {
                 Write-Output "ERROR: extracted EXE commit mismatch (want $want, JSON observed '$($xsnap.commit))')"
                 & $cleanup; exit 1
             }
+            $wantVersion = if ($env:SHEYTAN_BUILD_VERSION) { $env:SHEYTAN_BUILD_VERSION.Trim() } else { "" }
+            if ($wantVersion -ne "" -and $xsnap.version -cne $wantVersion) {
+                Write-Output "ERROR: extracted EXE version mismatch (want $wantVersion, JSON observed '$($xsnap.version))')"
+                & $cleanup; exit 1
+            }
         }
-        $selfOutFile = Join-Path $extractRoot "self-check.txt"
-        $selfRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--self-check", "--self-check-out", $selfOutFile) -TimeoutSeconds 180
-        if ($selfRun.Error -ne "") {
-            Write-Output "ERROR: extracted EXE --self-check observation incomplete: $($selfRun.Error)"
-            & $cleanup; exit 1
-        }
-        Write-Output ("extracted EXE --self-check exit code: {0}" -f $selfRun.ExitCode)
-        if ($selfRun.ExitCode -ne 0) {
-            Write-Output "ERROR: extracted EXE --self-check exited with $($selfRun.ExitCode)"
-            & $cleanup; exit 1
-        }
-        if (-not (Test-Path -LiteralPath $selfOutFile)) {
-            Write-Output "ERROR: extracted EXE --self-check wrote no result file"
-            & $cleanup; exit 1
-        }
-        $selfText = Get-Content -LiteralPath $selfOutFile
-        if (-not ($selfText | Where-Object { $_ -match 'self-check: all foundation invariants hold' })) {
-            Write-Output "ERROR: extracted EXE self-check result file lacks the passing verdict"
-            & $cleanup; exit 1
+        else {
+            if ($xsnap.commit -cne "unknown") {
+                Write-Output "ERROR: extracted EXE must truthfully report commit 'unknown' outside CI (JSON observed '$($xsnap.commit))')"
+                & $cleanup; exit 1
+            }
+            if ($verLine -notmatch 'built unknown by local') {
+                Write-Output "ERROR: extracted EXE must truthfully report 'built unknown by local' outside CI"
+                & $cleanup; exit 1
+            }
         }
         & $cleanup
-        Write-Output "extracted package verified: complete required-path manifest, no wrapper, license byte-identical, PE GUI subsystem 2, extracted EXE ran --version and self-check with valid result file"
+        Write-Output "extracted package verified: complete required-path manifest, no wrapper, license byte-identical, PE GUI subsystem 2, extracted EXE ran --version and --build-info-json with valid machine metadata"
         exit 0
     }
     if ($rc -ne 0) { Fail-Gate "verify-extracted-package" }

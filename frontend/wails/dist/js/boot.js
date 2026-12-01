@@ -27,10 +27,13 @@ import { loadMeshPlan, wireMeshPlanRefresh } from "./meshpane.js";
 import { loadAssets, wireAssets } from "./assets.js";
 import { refreshLogTail, wireRuntimeSurfaces } from "./runtime.js";
 import { exportNeedsPolling, loadExportStatus, wireExportControls } from "./exportpane.js";
-import { wireButtons, wireIntensityOptions, wireApplyPresetButtons } from "./commands.js";
+import { wireButtons, wireIntensityOptions, wireApplyPresetButtons, libraryNeedsPolling } from "./commands.js";
 import { drawMusicVideoCanvas } from "./canvas.js";
 import { wireMaintenance } from "./maintenance.js";
 import { refreshLayoutPolicy, startLayoutPolicy } from "./layoutpolicy.js";
+import { installUILogCapture } from "./uilog.js";
+import { installScrollLock } from "./scrolllock.js";
+import { initFirstRunProfile } from "./firstrun.js";
 
 export async function loadAll() {
     showBootSkeletons();
@@ -111,6 +114,12 @@ export function startTransportPolling() {
             // Export progress lands while a job can be running (and one
             // extra beat after a completion so the result row appears).
             if (exportNeedsPolling()) await loadExportStatus();
+            // RUN 46550921922 task 6: the Library pane refreshes only
+            // while an audio import can still be in flight (bounded
+            // window, see commands.js libraryNeedsPolling) so the
+            // import outcome becomes visible without a manual reload —
+            // never a permanent poll.
+            if (libraryNeedsPolling()) await loadLibrary();
             // The music video canvas redraws from the refreshed evidence
             // (transport playhead, DNA bands, world plan). Draw-only on
             // data change: no animation loop, no per-frame cost.
@@ -132,8 +141,30 @@ export function boot() {
     wireMeshPlanRefresh();
     wireMaintenance();
     wireRuntimeSurfaces();
-    wireGlobalErrorSurface();
+    /* RUN 46550921922 task 2 (UI error detection and runtime
+     * diagnostics): the global error surface now CAPTURES AND LOGS —
+     * uncaught exceptions, unhandled rejections and console
+     * error/warning output are recorded through the LIVE application
+     * log (POST /api/uilog → service_uilog.go) with severity,
+     * component, source file:line and a bounded stack, deduped and
+     * rate-bounded on both sides. The status strip still carries the
+     * honest visible state; nothing is swallowed silently. */
+    installUILogCapture();
     wirePollingRecovery();
+    /* RUN 46550921922 task 3 (vertical-only application scrolling):
+     * the page-level scroll is locked to the vertical axis — the DOM
+     * and CSS carry the lock (overflow-x clip), the wheel guard below
+     * neutralizes horizontal-only deltas at page level while every
+     * component-internal horizontal scroller (the tab strip, code-like
+     * tables) keeps its native interaction. */
+    installScrollLock();
+    /* RUN 46550921922 task 5 (first-run display and typography
+     * detection): on the FIRST run the real display geometry (screen
+     * resolution, devicePixelRatio, text scale, safe areas) is read
+     * and persisted; the typography scale and layout hints are applied
+     * from that snapshot. Later runs keep the stored snapshot unless
+     * the user has customized the scale (never overwritten). */
+    initFirstRunProfile();
     /* RUN 46433482212 (owner blueprint 30 Nov 2026 §05, scroll-stability
      * defect): the generic pointer drag-to-scroll handler (drag.js) is
      * TEMPORARILY unwired. It wrote scrollTop = startScroll - dy after a
@@ -173,17 +204,6 @@ export function wirePollingRecovery() {
     }, 15000);
 }
 
-/* Global error surface (run 46188188887 stability): an async error
- * outside the managed loaders (a click handler, a late promise) must
- * be visible, never swallowed. The handlers route to the same honest
- * status strip the rest of the shell uses. */
-function wireGlobalErrorSurface() {
-    window.addEventListener("unhandledrejection", (ev) => {
-        const reason = ev && ev.reason && ev.reason.message ? ev.reason.message : String(ev && ev.reason || "unknown rejection");
-        setStatus(`unhandled rejection: ${reason}`);
-    });
-    window.addEventListener("error", (ev) => {
-        const msg = ev && ev.message ? ev.message : "unknown error";
-        setStatus(`script error: ${msg}`);
-    });
-}
+/* Global error capture moved to js/uilog.js (run 46550921922 task 2):
+ * the handlers there record through the application log AND keep the
+ * status strip honest. This module keeps no duplicate listeners. */

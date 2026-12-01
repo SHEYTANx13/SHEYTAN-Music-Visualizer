@@ -1,5 +1,103 @@
 # Changelog
 
+## Run 46550921922 repair run — macOS lane root cause fixed (the shattered package-gate body), Windows extracted-product gate realigned, vertical-only scroll lock, sticky navigation chrome, UI error capture into the runtime log, first-run display detection, import feedback repair (2026-12-01)
+
+- **macOS lane RED four runs in a row — ROOT CAUSE FOUND AND FIXED (not a
+  runner anomaly)**: the package-macos gate body was ONE single-quoted
+  `bash -c '<body>'` argument inside `scripts/build/build-macos.sh`. The
+  body embedded two awk programs written in single quotes, shattering the
+  quote chain: fragments (`/pixelWidth/{w=$2}`, `/pixelHeight/{h=$2}`,
+  `{print`, `$1}`, `)`, the trailing body lines) became BARE WORDS of the
+  outer gate-call command. At execution bash expanded the bare `$2` under
+  `set -u` and died with "unbound variable" BEFORE the package gate's
+  journal START — no dist/, no candidate zip, no manifest, no package
+  gate record. On the hosted macOS runner's bash 3.2 that death carries
+  EXIT STATUS 0 (reproduced on a real bash 3.2 build), so the build step
+  concluded SUCCESS while producing nothing — the exact four-run red
+  signature; the previous sessions' timeout/segment-loss hypotheses are
+  hereby REFUTED by two-bash-version replication of the real script. The
+  gate body now lives in `scripts/build/package-macos-app.sh` (invoked as
+  a FILE — the quote-shattering class is structurally gone), the lane
+  journal re-writes its LANE-START pin after initialization (the old
+  truncation erased it), a REACHED pin names the guard decision, the
+  verify step emits the LAST journal line as its own record (a death
+  between journal writes is named even with no open START), and the P12
+  fixture runs the packaging body END-TO-END on any host with
+  zip/unzip/shasum (regression-proof: the candidate zip is produced,
+  unzip -t verified and the gate-time manifest written on this host).
+- **Windows lane RED ("extracted EXE --self-check exited with 2") —
+  ROOT CAUSE FIXED**: `verify-extracted-package` ran `--self-check` on
+  the extracted PRODUCT (`SHEYTAN-MV.exe` = cmd/app-wails), whose flag
+  set has only `--version` and `--build-info-json`. Go's flag package
+  rejected the unknown flag with exit code 2 — deterministic, exactly
+  the hosted extract. The gate now verifies the product's OWN supported
+  runtime surface: `--version` plus the STABLE `--build-info-json`
+  machine contract on EVERY run (valid single JSON object, non-empty
+  version/commit; CI-mode commit/version identity; truthful
+  `unknown/unknown/local` defaults outside CI). The foundation
+  self-check stays where the one-EXE contract put it: the CI-only CLI
+  authority (`run-self-check` gate).
+- **Vertical-only scrolling (task 3)**: the root scroller locks the
+  horizontal axis (`overflow-x: clip` + `overscroll-behavior-x: none`;
+  clip — never `hidden` — keeps sticky chrome and programmatic vertical
+  scroll working), a page-level wheel guard neutralizes
+  horizontal-dominant gestures, a scrollX pin corrects any residual
+  drift (and reports it through the runtime log), and component-internal
+  horizontal scrollers (the compact tab strip, the log tail, wide
+  tables) keep their native interaction. Verified rendered: a 4000 px
+  probe cannot widen the page, programmatic horizontal scroll is
+  corrected to 0, and the compact strip still pans natively.
+- **Sticky navigation chrome (task 4)**: the top command bar and the
+  destination strip stay visible through the whole vertical scroll
+  (`position: sticky`; the strip pins directly below the bar via the
+  measured `--sheytan-chrome-top` variable, refreshed by a
+  ResizeObserver so text scaling and rewraps stay correct). Verified
+  rendered at 1400x900, 480x800 and at a 1.33x text scale. A
+  `body { overflow-y: auto }` intermediate version was caught by the
+  rendered check (it broke the pinning) and is not shipped.
+- **UI error detection and runtime diagnostics (task 2)**: the shell
+  captures uncaught exceptions, unhandled promise rejections and
+  console error/warning output (js/uilog.js) and posts them to the new
+  `POST /api/uilog` facade route (service_uilog.go), which writes each
+  record through the LIVE application log with the same
+  severity/component/timestamp line contract as the Go records —
+  visible in the Diagnostics log tail and traceable next to backend
+  errors. The intake is bounded and deduped on BOTH sides (client
+  counting + token bucket; server dedupe window + a hard 256-record
+  session budget with one honest exhaustion warning); stacks fold to
+  single log lines; the component id is reduced to a safe charset;
+  refusals are surfaced once in the status strip and never crash the
+  shell. Regression tests pin normalization, one-line logging, the
+  dedupe window, the budget and the HTTP contract.
+- **First-run display and typography detection (task 5)**: the first
+  launch reads the real display environment (screen resolution,
+  devicePixelRatio, OS text scale via the root font size, reduced-motion)
+  and persists a versioned snapshot (localStorage,
+  `sheytan.firstrun.v1`). The snapshot applies a BOUNDED typography
+  scale (0.85x-1.5x of the 16px base) plus data-hints on `<html>` for
+  first-paint sizing; safe defaults (no scaling) when metrics are
+  unavailable. Later runs apply the STORED baseline and never overwrite
+  user customization; a Settings-pane readout shows the snapshot and a
+  button re-baselines deliberately. Verified rendered: a stored 1.33x
+  scale applies a 21.3px root font and the sticky chrome offset adapts.
+  Initial WINDOW sizing stays the shell's 1280x800 default with a 960x600
+  minimum: the pinned Wails v3.1.0 build exposes no Go-side screen
+  enumeration before Run, and the frontend deliberately talks HTTP only
+  (recorded as the honest boundary of this slice).
+- **Music import feedback repair (task 6)**: the file-selection pipeline
+  itself audited CLEAN against the pinned Wails v3.1.0 dialog source
+  (dialogs dispatch to the main thread internally; the semicolon filter
+  format matches upstream; the path never crosses into the web layer).
+  The demonstrated defect was the FEEDBACK: the Library/Studio surfaces
+  were not in the polling tick, so a successful import left the Studio
+  pane saying "No track loaded" forever. Now the Library pane refreshes
+  immediately after the import command returns, the status strip reports
+  the OBSERVED outcome (track name / decoding in progress / nothing
+  loaded — cancelled or refused), and the pane keeps refreshing only
+  while an import can still be in flight (bounded 6 s window, never a
+  permanent poll). Verified rendered end-to-end against a scripted
+  import lifecycle (idle -> importing -> trackLoaded).
+
 ## Run 46433482212 continuation run — macOS lane surviving-witness evidence, one-EXE Windows package (SHEYTAN-MV.exe), Mesh SOON placeholder, scroll-stability repair (2026-11-30)
 
 - **macOS lane evidence closure**: run 46433482212 died with the same
