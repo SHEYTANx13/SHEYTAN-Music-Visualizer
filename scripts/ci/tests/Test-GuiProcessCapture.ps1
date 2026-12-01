@@ -2,14 +2,22 @@
 # captured-process runner against the REAL GUI-subsystem executable.
 #
 # Mission contract (run-42921967187 §7 regression tests): launch the
-# GUI-subsystem --version and --self-check modes through
-# Invoke-CapturedProcess and verify the REAL exit code and the
-# machine-readable self-check result file.
+# GUI-subsystem --version mode of the PRODUCT executable through
+# Invoke-CapturedProcess and verify the REAL exit code, plus the CLI
+# authority's --self-check machine-readable result file.
+#
+# RUN 46433482212 (owner blueprint 30 Nov 2026 §02, one-EXE package):
+#   - W1/W2/W4 target bin/SHEYTAN-MV.exe — the GUI-subsystem PRODUCT
+#     (the only executable the package ships);
+#   - W3 targets ci-logs/tools/sheytan-music-visualizer.exe — the
+#     CI-only CLI authority, whose --self-check flag is CLI-only by
+#     design and is never packaged.
 #
 # Execution policy (honest evidence):
-#   - Requires the built Windows EXE (bin/sheytan-music-visualizer.exe)
-#     and a Windows host. Anything else records NOT RUN with the exact
-#     reason and exits 0 — a missing prerequisite is never a pass.
+#   - Requires the built product EXE (bin/SHEYTAN-MV.exe), the CI-only
+#     CLI (ci-logs/tools/sheytan-music-visualizer.exe) and a Windows
+#     host. Anything else records NOT RUN with the exact reason and
+#     exits 0 — a missing prerequisite is never a pass.
 #   - On Windows with the EXE present, every assertion runs for real and
 #     a failure exits nonzero.
 
@@ -33,9 +41,15 @@ if (-not $IsWindows) {
     exit 0
 }
 
-$exe = Join-Path $RepoRoot "bin/sheytan-music-visualizer.exe"
+$exe = Join-Path $RepoRoot "bin/SHEYTAN-MV.exe"
+$cliExe = Join-Path $RepoRoot "ci-logs/tools/sheytan-music-visualizer.exe"
 if (-not (Test-Path -LiteralPath $exe)) {
-    Write-Output "NOT RUN: built executable not found at $exe (build it first with scripts/build/build-windows.ps1)."
+    Write-Output "NOT RUN: product executable not found at $exe (build it first with scripts/build/build-windows.ps1)."
+    Write-Output "SUMMARY: pass=0 fail=0 notrun=1"
+    exit 0
+}
+if (-not (Test-Path -LiteralPath $cliExe)) {
+    Write-Output "NOT RUN: CI-only CLI authority not found at $cliExe (build it first with scripts/build/build-windows.ps1)."
     Write-Output "SUMMARY: pass=0 fail=0 notrun=1"
     exit 0
 }
@@ -48,7 +62,8 @@ function Verdict([string]$id, [bool]$ok, [string]$detail) {
     else     { $script:FAILED++; Write-Output ("FAIL    {0}  {1}" -f $id, $detail) }
 }
 
-# W1: PE Optional Header subsystem is 2 (Windows GUI) on the BUILT artifact.
+# W1: PE Optional Header subsystem is 2 (Windows GUI) on the BUILT
+#     PRODUCT artifact (bin/SHEYTAN-MV.exe).
 $bytes = [System.IO.File]::ReadAllBytes($exe)
 $peOff = [BitConverter]::ToInt32($bytes, 0x3C)
 $subsystem = [BitConverter]::ToUInt16($bytes, $peOff + 4 + 20 + 68)
@@ -65,7 +80,7 @@ Verdict "W2" $verOk "captured --version: kind=$($ver.Kind) exit=$($ver.ExitCode)
 #     result file; the file must contain the passing verdict.
 $selfOut = Join-Path ([System.IO.Path]::GetTempPath()) ("gui-capture-self-check-" + [guid]::NewGuid().ToString("N") + ".txt")
 try {
-    $self = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--self-check", "--self-check-out", $selfOut) -TimeoutSeconds 180
+    $self = Invoke-CapturedProcess -FilePath $cliExe -ArgumentList @("--self-check", "--self-check-out", $selfOut) -TimeoutSeconds 180
     $selfRcOk = ($self.Kind -eq "exited") -and ($self.ExitCode -eq 0)
     $fileOk = $false
     if (Test-Path -LiteralPath $selfOut) {

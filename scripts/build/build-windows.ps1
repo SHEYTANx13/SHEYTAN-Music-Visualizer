@@ -382,22 +382,23 @@ if ($rc -ne 0) { Fail-Gate "go-build-packages" }
 
 # ---- desktop executable + runtime checks -----------------------------------
 $exeOk = $false
-# RUN 45297707372 SHIP-THE-SHELL REPAIR (the reported "Windows build did
-# not open and recorded no logs" root cause): the package used to ship
-# ONLY bin\sheytan-music-visualizer.exe - the CLI AUTHORITY, whose own
-# documentation says "It never opens a window" - linked with
-# -H=windowsgui. A user double-clicking that executable saw NOTHING: no
-# window (the CLI opens none by design) and no console (the GUI
-# subsystem has none), so the product appeared dead. The desktop
-# PRODUCT executable is the Wails web shell, cmd/app-wails:
-#   - bin\app-wails.exe                THE product executable, web shell
-#                                      subsystem, shell icon + BETA
-#                                      VERSIONINFO resource (windres).
-#   - bin\sheytan-music-visualizer.exe the CLI authority, CONSOLE
-#                                      subsystem (restored), shipped as
-#                                      the scripting/self-check companion.
-# validate-pe verifies BOTH subsystems from the built artifacts.
-$exePath = Join-Path $repoRoot "bin\sheytan-music-visualizer.exe"
+# RUN 46433482212 ONE-EXE PACKAGE CONTRACT (owner blueprint 30 Nov 2026
+# §02 — REPLACES the run-45297707372 two-EXE staging contract): the
+# shipped Windows package carries EXACTLY ONE executable, the product:
+#   - bin\SHEYTAN-MV.exe               THE product executable: the Wails
+#                                      web shell (cmd/app-wails), GUI
+#                                      subsystem (-H=windowsgui), shell
+#                                      icon + BETA VERSIONINFO resource
+#                                      (windres via resource.syso).
+# The CLI authority becomes a CI-ONLY tool: it is built to
+# ci-logs\tools\sheytan-music-visualizer.exe (console subsystem) for
+# --version / --self-check / --export-cli automation and package-status
+# evidence, and is NEVER copied into the consumer package. The
+# run-45297707372 "dead double-click" defect stays closed because the
+# single staged executable IS the GUI shell.
+# validate-pe verifies the CLI console subsystem from the CI-only
+# artifact; validate-pe-gui verifies the product GUI subsystem, icon
+# and VERSIONINFO from the built artifact.
 $rc = Capture-Step -Job $job -Step "build-executable" -ToolContext "gate:build-exe" -GoTags -Command {
     $bi = "github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/buildinfo"
     $args_ = @("build", "-trimpath") + $goTags
@@ -419,7 +420,10 @@ $rc = Capture-Step -Job $job -Step "build-executable" -ToolContext "gate:build-e
         # elements; go accepts a single-argument value with spaces.
         $args_ += @("-ldflags", ($ld -join " "))
     }
-    $args_ += @("-o", "bin\sheytan-music-visualizer.exe", "./cmd/sheytan-music-visualizer")
+    # RUN 46433482212: the CLI output goes to the CI-ONLY directory
+    # (owner blueprint 30 Nov 2026 §02) — never staged into the package.
+    New-Item -ItemType Directory -Force -Path "ci-logs\tools" | Out-Null
+    $args_ += @("-o", "ci-logs\tools\sheytan-music-visualizer.exe", "./cmd/sheytan-music-visualizer")
     # Machine-readable diagnostics (safe, non-secret values only):
     # exact final argument vector + which metadata sources were present,
     # so a future regression is diagnosable from the log alone.
@@ -491,14 +495,16 @@ $rc = Capture-Step -Job $job -Step "build-wails-shell" -ToolContext "gate:build-
     if ($env:SHEYTAN_BUILD_DATE)    { $ld += "-X ${bi}.date=$($env:SHEYTAN_BUILD_DATE)" }
     if ($env:SHEYTAN_BUILT_BY)      { $ld += "-X ${bi}.builtBy=$($env:SHEYTAN_BUILT_BY)" }
     $args_ += @("-ldflags", ($ld -join " "))
-    $args_ += @("-o", "bin\app-wails.exe", "./cmd/app-wails")
+    # RUN 46433482212 (blueprint §02): the product output name is
+    # SHEYTAN-MV.exe — the ONE executable the package ships.
+    $args_ += @("-o", "bin\SHEYTAN-MV.exe", "./cmd/app-wails")
     Write-Output ("GO_ARGV: {0}" -f ($args_ -join " "))
     go @args_
 }
 if ($rc -eq 0) { $shellOk = $true } else { Fail-Gate "build-wails-shell" }
 
 if ($exeOk) {
-    $rc = Capture-Step -Job $job -Step "run-version" -ToolContext "runtime:--version" -Command { & "bin\sheytan-music-visualizer.exe" --version }
+    $rc = Capture-Step -Job $job -Step "run-version" -ToolContext "runtime:--version" -Command { & "ci-logs\tools\sheytan-music-visualizer.exe" --version }
     if ($rc -ne 0) { Fail-Gate "run-version" }
 
     # GUI-subsystem evidence contract (run 42598929646): a
@@ -507,7 +513,7 @@ if ($exeOk) {
     # to a file that CI reads (main.go --self-check-out). The console
     # capture stays in place; the file is the belt-and-braces evidence.
     $rc = Capture-Step -Job $job -Step "run-self-check" -ToolContext "runtime:--self-check" -Command {
-        & "bin\sheytan-music-visualizer.exe" --self-check --self-check-out "ci-logs\windows-self-check.txt"
+        & "ci-logs\tools\sheytan-music-visualizer.exe" --self-check --self-check-out "ci-logs\windows-self-check.txt"
         if (Test-Path "ci-logs\windows-self-check.txt") {
             Write-Output "self-check result file: ci-logs/windows-self-check.txt"
             Get-Content "ci-logs\windows-self-check.txt"
@@ -523,7 +529,7 @@ if ($exeOk) {
     # Missing, stale, malformed or inconsistent values fail the gate.
     # ROBUST PROCESS-EXIT CONTRACT (run 42837709122 gate A repair): the
     # previous form read the automatic $LASTEXITCODE right after
-    # `& "bin\sheytan-music-visualizer.exe"`. The distributed desktop
+    # `& "ci-logs\tools\sheytan-music-visualizer.exe"`. The distributed desktop
     # executable is linked -H=windowsgui; on the hosted runner pwsh
     # never surfaced that child's exit code into $LASTEXITCODE, and the
     # gate's Set-StrictMode -Version Latest threw
@@ -536,7 +542,7 @@ if ($exeOk) {
     # The GUI subsystem of the distributed binary is NOT touched.
     $rc = Capture-Step -Job $job -Step "verify-build-metadata" -ToolContext "gate:build-metadata" -RequireRepoRoot -RepoRootHelpers @("scripts/ci/Invoke-CapturedProcess.ps1") -Command {
         . (Join-Path $repoRoot "scripts/ci/Invoke-CapturedProcess.ps1")
-        $exe = Join-Path (Get-Location).Path "bin\sheytan-music-visualizer.exe"
+        $exe = Join-Path (Get-Location).Path "ci-logs\tools\sheytan-music-visualizer.exe"
         if (-not (Test-Path -LiteralPath $exe)) {
             Write-Output "ERROR: executable not found at $exe (nothing to verify)"
             exit 1
@@ -735,9 +741,10 @@ if ($exeOk) {
         New-Item -ItemType Directory -Force -Path $appDir | Out-Null
         New-Item -ItemType Directory -Force -Path (Join-Path $appDir "tools\ffmpeg\bin") | Out-Null
         New-Item -ItemType Directory -Force -Path (Join-Path $appDir "data") | Out-Null
-        # RUN 45297707372 SHIP-THE-SHELL: app-wails.exe is the PRIMARY
-        # product executable (the thing users double-click); the CLI
-        # stays as the scripting/self-check companion.
+        # RUN 46433482212 ONE-EXE PACKAGE (owner blueprint 30 Nov 2026
+        # §02): the ONLY staged executable is the product shell, staged
+        # under its final product name SHEYTAN-MV.exe. The CLI authority
+        # (ci-logs\tools) is never copied into the package.
         # RUN 45347124889 ROOT CAUSE: this gate body previously read
         # the parent-only $shellOk variable. Capture-Step serializes
         # each gate into a CHILD pwsh process whose only inherited
@@ -752,20 +759,19 @@ if ($exeOk) {
         # parent scope. Gate bodies must reference parent variables
         # never; scripts/ci/tests/test-ci-plumbing.sh asserts the
         # audit below.
-        if (Test-Path -LiteralPath "bin\app-wails.exe" -PathType Leaf) {
-            Copy-StagedFile -Source "bin\app-wails.exe" -DestDir $appDir
+        if (Test-Path -LiteralPath "bin\SHEYTAN-MV.exe" -PathType Leaf) {
+            Copy-StagedFile -Source "bin\SHEYTAN-MV.exe" -DestDir $appDir
         } else {
-            Write-Output "ERROR: the product desktop shell (bin/app-wails.exe) was not found beside the built CLI; refusing to stage a CLI-only package"
+            Write-Output "ERROR: the product executable (bin/SHEYTAN-MV.exe) was not found; refusing to stage a package without the GUI product"
             exit 1
         }
         Copy-StagedFile -Source "assets\icon\icon.png" -DestDir $appDir
-        Copy-StagedFile -Source "bin\sheytan-music-visualizer.exe" -DestDir $appDir
         Copy-StagedFile -Source "docs/license.md" -DestDir $appDir
         Copy-StagedFile -Source "readme.md" -DestDir $appDir
         Copy-StagedFile -Source "packaging\portable.mode" -DestDir $appDir
         Copy-StagedFile -Source "packaging\DATA-FOLDERS.txt" -DestDir (Join-Path $appDir "data")
         Copy-StagedFile -Source "packaging\FFMPEG-TOOLS-LICENSING.md" -DestDir (Join-Path $appDir "tools\ffmpeg")
-        $exeItem = Get-Item (Join-Path $appDir "sheytan-music-visualizer.exe")
+        $exeItem = Get-Item (Join-Path $appDir "SHEYTAN-MV.exe")
         if ($exeItem.Length -le 0) { Write-Output "ERROR: staged executable is empty"; exit 1 }
         Write-Output ("staged executable size: {0} bytes" -f $exeItem.Length)
         Get-ChildItem -Recurse -File $appDir | ForEach-Object { $rel = $_.FullName.Substring($stageRoot.Length + 1); Write-Output ("STAGED: " + ($rel -replace '\\', '/')) }
@@ -821,7 +827,7 @@ if ($exeOk) {
     # e_lfanew @0x3C -> "PE\0\0" -> COFF header (20 bytes) -> Optional
     # Header; Subsystem is at OptionalHeader+68 for both PE32 and PE32+.
     $rc = Capture-Step -Job $job -Step "validate-pe" -ToolContext "gate:validate-pe" -Command {
-        $exe = "bin\sheytan-music-visualizer.exe"
+        $exe = "ci-logs\tools\sheytan-music-visualizer.exe"
         $bytes = [System.IO.File]::ReadAllBytes($exe)
         if ($bytes.Length -lt 0x100) { Write-Output "ERROR: file too small for a PE ($($bytes.Length) bytes)"; exit 1 }
         if ($bytes[0] -ne 77 -or $bytes[1] -ne 90) { Write-Output "ERROR: not a PE executable (missing MZ header)"; exit 1 }
@@ -843,19 +849,19 @@ if ($exeOk) {
             Write-Output "ERROR: the CLI authority must stay a console-subsystem binary (subsystem 3; CI captures its stdout/stderr)"
             exit 1
         }
-        Write-Output "validate-pe PASSED: CLI authority subsystem = console (3), verified from the built artifact"
+        Write-Output "validate-pe PASSED: CLI authority subsystem = console (3), verified from the CI-only artifact (never packaged; blueprint 30 Nov 2026 §02)"
         exit 0
     }
     if ($rc -ne 0) { Fail-Gate "validate-pe" }
 
     # PRODUCT SHELL PE SUBSYSTEM + ICON RESOURCE GATE (run 45297707372):
-    # bin\app-wails.exe must be IMAGE_SUBSYSTEM_WINDOWS_GUI (2) AND must
+    # bin\SHEYTAN-MV.exe must be IMAGE_SUBSYSTEM_WINDOWS_GUI (2) AND must
     # carry the embedded icon/VERSIONINFO resource (.rsrc section from
     # cmd/app-wails/resource.syso). This is the gate that would have
     # caught the "package shipped a CLI, nothing opens" defect.
     if ($shellOk) {
         $rc = Capture-Step -Job $job -Step "validate-pe-gui" -ToolContext "gate:validate-pe-gui" -Command {
-            $exe = "bin\app-wails.exe"
+            $exe = "bin\SHEYTAN-MV.exe"
             $bytes = [System.IO.File]::ReadAllBytes($exe)
             if ($bytes.Length -lt 0x100) { Write-Output "ERROR: file too small for a PE ($($bytes.Length) bytes)"; exit 1 }
             if ($bytes[0] -ne 77 -or $bytes[1] -ne 90) { Write-Output "ERROR: not a PE executable (missing MZ header)"; exit 1 }
@@ -965,7 +971,7 @@ if ($exeOk) {
             exit 1
         }
         $required = @(
-            "SHEYTAN-Music-Visualizer-windows-x64/sheytan-music-visualizer.exe",
+            "SHEYTAN-Music-Visualizer-windows-x64/SHEYTAN-MV.exe",
             "SHEYTAN-Music-Visualizer-windows-x64/license.md",
             "SHEYTAN-Music-Visualizer-windows-x64/readme.md",
             "SHEYTAN-Music-Visualizer-windows-x64/portable.mode",
@@ -989,6 +995,15 @@ if ($exeOk) {
                 exit 1
             }
         }
+        # RUN 46433482212 ONE-EXE PACKAGE GATE (owner blueprint 30 Nov
+        # 2026 §02): exactly one *.exe entry exists in the whole archive,
+        # and it is the product executable under its final name.
+        $exeEntries = @($mk.Entries | Where-Object { $_ -match '\.exe$' })
+        if ($exeEntries.Count -ne 1 -or $exeEntries[0] -ne "SHEYTAN-Music-Visualizer-windows-x64/SHEYTAN-MV.exe") {
+            Write-Output "ERROR: the package must carry EXACTLY one .exe - SHEYTAN-Music-Visualizer-windows-x64/SHEYTAN-MV.exe (owner blueprint 30 Nov 2026 §02); observed exe entries: $($exeEntries -join ', ')"
+            exit 1
+        }
+        Write-Output "one-exe package gate PASSED: exactly one .exe (SHEYTAN-MV.exe) in the archive"
         Write-Output "zip package manifest verified: single app-directory root, wrapper excluded, no traversal, all required files and directories present"
         exit 0
     }
@@ -1024,8 +1039,7 @@ if ($exeOk) {
         # CLI-only package is the exact defect that shipped a product
         # that "did not open".
         $requiredPaths = @(
-            "app-wails.exe",
-            "sheytan-music-visualizer.exe",
+            "SHEYTAN-MV.exe",
             "icon.png",
             "license.md",
             "readme.md",
@@ -1067,8 +1081,11 @@ if ($exeOk) {
             Write-Output "ERROR: DISTRIBUTED license.md differs from the canonical tracked license.md (post-archive byte comparison FAILED)"
             & $cleanup; exit 1
         }
-        # 3. Extracted executable: full PE header check, not only MZ.
-        $exe = Join-Path $appRoot "sheytan-music-visualizer.exe"
+        # 3. Extracted PRODUCT executable (the package's ONLY exe since
+        #    the run-46433482212 one-EXE contract): full PE header check,
+        #    not only MZ — GUI subsystem + .rsrc resource (icon and
+        #    VERSIONINFO) verified from the archived bytes.
+        $exe = Join-Path $appRoot "SHEYTAN-MV.exe"
         $bytes = [System.IO.File]::ReadAllBytes($exe)
         if ($bytes.Length -lt 0x100) { Write-Output "ERROR: extracted file too small for a PE ($($bytes.Length) bytes)"; & $cleanup; exit 1 }
         if ($bytes[0] -ne 77 -or $bytes[1] -ne 90) {
@@ -1078,38 +1095,25 @@ if ($exeOk) {
         $peOff = [BitConverter]::ToInt32($bytes, 0x3C)
         $optOff = $peOff + 4 + 20
         $subsystem = [BitConverter]::ToUInt16($bytes, $optOff + 68)
-        Write-Output ("extracted EXE PE Optional Header Subsystem: {0} (3 = console)" -f $subsystem)
-        if ($subsystem -ne 3) {
-            Write-Output "ERROR: extracted CLI authority must be a console-subsystem binary (subsystem 3)"
+        Write-Output ("extracted SHEYTAN-MV.exe PE Optional Header Subsystem: {0} (2 = GUI)" -f $subsystem)
+        if ($subsystem -ne 2) {
+            Write-Output "ERROR: extracted product executable lost the Windows GUI subsystem (must stay -H=windowsgui)"
             & $cleanup; exit 1
         }
-        # 3b. Extracted PRODUCT SHELL: GUI subsystem + embedded resource
-        # (run 45297707372 ship-the-shell gate, on the archived bytes).
-        $shellExe = Join-Path $appRoot "app-wails.exe"
-        $shellBytes = [System.IO.File]::ReadAllBytes($shellExe)
-        if ($shellBytes.Length -lt 0x100) { Write-Output "ERROR: extracted app-wails.exe too small for a PE"; & $cleanup; exit 1 }
-        $shellPeOff = [BitConverter]::ToInt32($shellBytes, 0x3C)
-        $shellOptOff = $shellPeOff + 4 + 20
-        $shellSubsystem = [BitConverter]::ToUInt16($shellBytes, $shellOptOff + 68)
-        Write-Output ("extracted app-wails.exe PE Optional Header Subsystem: {0} (2 = GUI)" -f $shellSubsystem)
-        if ($shellSubsystem -ne 2) {
-            Write-Output "ERROR: extracted product shell lost the Windows GUI subsystem (must stay -H=windowsgui)"
+        $numSections = [BitConverter]::ToUInt16($bytes, $peOff + 6)
+        $optSize = [BitConverter]::ToUInt16($bytes, $peOff + 20)
+        $secOff = $optOff + $optSize
+        $hasResource = $false
+        for ($i = 0; $i -lt $numSections; $i++) {
+            $nameOff = $secOff + 40 * $i
+            $name = [System.Text.Encoding]::ASCII.GetString($bytes, $nameOff, 8).TrimEnd([char]0)
+            if ($name -eq ".rsrc") { $hasResource = $true }
+        }
+        if (-not $hasResource) {
+            Write-Output "ERROR: extracted product executable has no .rsrc section (icon/VERSIONINFO lost)"
             & $cleanup; exit 1
         }
-        $shellNumSections = [BitConverter]::ToUInt16($shellBytes, $shellPeOff + 6)
-        $shellOptSize = [BitConverter]::ToUInt16($shellBytes, $shellPeOff + 20)
-        $shellSecOff = $shellOptOff + $shellOptSize
-        $shellHasResource = $false
-        for ($i = 0; $i -lt $shellNumSections; $i++) {
-            $nameOff = $shellSecOff + 40 * $i
-            $name = [System.Text.Encoding]::ASCII.GetString($shellBytes, $nameOff, 8).TrimEnd([char]0)
-            if ($name -eq ".rsrc") { $shellHasResource = $true }
-        }
-        if (-not $shellHasResource) {
-            Write-Output "ERROR: extracted product shell has no .rsrc section (icon/VERSIONINFO lost)"
-            & $cleanup; exit 1
-        }
-        Write-Output "extracted product shell: GUI subsystem + .rsrc resource verified from the archived bytes"
+        Write-Output "extracted SHEYTAN-MV.exe: GUI subsystem + .rsrc resource verified from the archived bytes"
         # 4. Runtime contract on the EXTRACTED binary via the robust
         #    runner: real exit codes, captured streams, machine-readable
         #    self-check file. The package must RUN, not merely exist.
@@ -1338,7 +1342,7 @@ $script:commitObserved = "not-observed"
 $script:commitVerified = $false
 $script:commitExtractedObserved = "not-observed"
 $script:commitReason = "package missing or not built"
-$exeExists = Test-Path "bin\sheytan-music-visualizer.exe"
+$exeExists = Test-Path "ci-logs\tools\sheytan-music-visualizer.exe"
 $zipPath = Join-Path (Get-Location).Path "dist\SHEYTAN-Music-Visualizer-windows-x64.zip"
 $zipExists = (Test-Path -LiteralPath $zipPath) -and ((Get-Item -LiteralPath $zipPath).Length -gt 0)
 # Package-integrity gates run whenever a package exists, INCLUDING runs
@@ -1361,7 +1365,7 @@ if ($exeExists -and $zipExists) {
         }
         try {
             Expand-Archive -Path $zip -DestinationPath $base
-            $exe = Join-Path $base "SHEYTAN-Music-Visualizer-windows-x64\sheytan-music-visualizer.exe"
+            $exe = Join-Path $base "SHEYTAN-Music-Visualizer-windows-x64\SHEYTAN-MV.exe"
             if (-not (Test-Path -LiteralPath $exe)) { Write-Output "ERROR: EXE missing after spaces-path extraction"; exit 1 }
             $verRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--version") -TimeoutSeconds 120
             if ($verRun.Kind -ne 'exited' -or $verRun.ExitCode -ne 0) {
@@ -1412,7 +1416,15 @@ if ($exeExists -and $zipExists) {
                     $env:SHEYTAN_DATA_DIR = $dataDir
                     $env:PATH = $scrubbedPath
                     if (Test-Path Env:SHEYTAN_FFMPEG) { Remove-Item Env:SHEYTAN_FFMPEG }
-                    $exRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList $exArgs -TimeoutSeconds 600
+                    # RUN 46433482212: --export-cli is a CLI-only
+                    # diagnostic flag (the package ships only the GUI
+                    # product), so the export-pipeline proof runs the
+                    # CI-ONLY CLI binary — the same repo state, the same
+                    # shared export pipeline, the same app-managed
+                    # media-tools contract.
+                    $cliExe = Join-Path (Get-Location).Path "ci-logs\tools\sheytan-music-visualizer.exe"
+                    if (-not (Test-Path -LiteralPath $cliExe)) { Write-Output "ERROR: CI-only CLI executable missing at $cliExe (the build-executable gate failed upstream)"; exit 1 }
+                    $exRun = Invoke-CapturedProcess -FilePath $cliExe -ArgumentList $exArgs -TimeoutSeconds 600
                 }
                 finally {
                     if ($null -ne $oldDataDir) { $env:SHEYTAN_DATA_DIR = $oldDataDir } else { Remove-Item Env:SHEYTAN_DATA_DIR -ErrorAction SilentlyContinue }
@@ -1477,7 +1489,7 @@ if ($exeExists -and $zipExists) {
                 Write-Output "PASS $outMp4" | Set-Content -Path $proofFile -Encoding utf8NoBOM
                 Write-Output ("app-managed export proof PASSED: {0} ({1})" -f $codec, $outMp4)
             }
-            Write-Output "spaces-path + app-managed media-tools export proofs PASSED (h264 + hevc software; SHEYTAN_DATA_DIR app-managed pair; PATH scrubbed of system FFmpeg; app-managed ffprobe validation)"
+            Write-Output "spaces-path + app-managed media-tools export proofs PASSED (h264 + hevc software; SHEYTAN_DATA_DIR app-managed pair; PATH scrubbed of system FFmpeg; app-managed ffprobe validation; export proof via the CI-only CLI binary — the package ships only the GUI product)"
             exit 0
         }
         catch {
@@ -1504,7 +1516,7 @@ if ($exeExists -and $zipExists) {
     . (Join-Path $repoRoot "scripts/ci/Invoke-CapturedProcess.ps1")
     . (Join-Path $repoRoot "scripts/ci/Get-PackageCommitStatus.ps1")
     $biArgs = @("--build-info-json")
-    $biRun = Invoke-CapturedProcess -FilePath "bin\sheytan-music-visualizer.exe" -ArgumentList $biArgs -TimeoutSeconds 120
+    $biRun = Invoke-CapturedProcess -FilePath "ci-logs\tools\sheytan-music-visualizer.exe" -ArgumentList $biArgs -TimeoutSeconds 120
     $biStdOut = if ($biRun.StdOut) { ($biRun.StdOut -join "`n") } else { "" }
     $builtStatus = Get-SheytanPackageCommitStatus -ExpectedCommit $script:commitExpected `
         -BuildInfoStdOut $biStdOut -ProcessExitCode $biRun.ExitCode -Source "built-exe"
@@ -1517,7 +1529,7 @@ if ($exeExists -and $zipExists) {
     try {
         New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
         Expand-Archive -Path $zipPath -DestinationPath $extractDir
-        $extractedExe = Join-Path $extractDir "SHEYTAN-Music-Visualizer-windows-x64\sheytan-music-visualizer.exe"
+        $extractedExe = Join-Path $extractDir "SHEYTAN-Music-Visualizer-windows-x64\SHEYTAN-MV.exe"
         if (Test-Path -LiteralPath $extractedExe) {
             $exRun = Invoke-CapturedProcess -FilePath $extractedExe -ArgumentList $biArgs -TimeoutSeconds 120
             $exStdOut = if ($exRun.StdOut) { ($exRun.StdOut -join "`n") } else { "" }

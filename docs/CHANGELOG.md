@@ -1,5 +1,41 @@
 # Changelog
 
+## Run 46433482212 continuation run — macOS lane surviving-witness evidence, one-EXE Windows package (SHEYTAN-MV.exe), Mesh SOON placeholder, scroll-stability repair (2026-11-30)
+
+- **macOS lane evidence closure**: run 46433482212 died with the same
+  signature as its two predecessors (no candidate, no manifest, no
+  gate-result, dist/ absent) while the verify step's five diagnostics
+  AND its sixth "journal exists" branch proved the build script RAN and
+  started gates — the journal it printed was plain text, invisible to
+  the collector's record grammar. The verify step now re-emits the lane
+  journal, the gate-results inventory and the tail of the build step's
+  durable log as extract-visible `ERROR:` records, and names the last
+  journal START without a DONE as the death point. The collector gains
+  the runner kill-class patterns (`has exceeded the maximum execution
+  time`, `The runner has received a shutdown signal`). The macOS job's
+  pre-script steps run under `!cancelled()` so an early failure can no
+  longer silently skip the build script, and the script writes a
+  LANE-START journal line before anything can fail.
+- **One-EXE Windows package (owner blueprint 30 Nov 2026 §02)**: the
+  product output is `bin/SHEYTAN-MV.exe` — the ONLY `.exe` in the
+  Windows package (asserted by a new exactly-one-exe zip gate). The CLI
+  authority is CI-only (`ci-logs/tools`), still powering --version,
+  --self-check, --export-cli and package-status evidence, never staged.
+  The extracted-package PE gate verifies the product's GUI subsystem,
+  .rsrc icon/VERSIONINFO and runtime identity from the archived bytes.
+- **Mesh SOON placeholder (owner blueprint §05)**: the Mesh destination
+  is `available=false` with an honest empty state — natively disabled
+  (`disabled` + `aria-disabled`), no activation handler, a visible SOON
+  badge, unavailable destinations never become/stay active. The
+  `/api/meshplan` backend and pane files are kept for the later
+  scene-runtime workstream.
+- **Scroll stability (owner blueprint §05)**: the generic pointer
+  drag-to-scroll handler (drag.js) is temporarily unwired — native pane
+  scrolling is the single scroll owner (the handler captured the
+  pointer and preventDefault-ed after a 4 px move on every pane,
+  without excluding inputs, text selection, buttons or scrollbar
+  drags).
+
 ## Run 46404135604 repair + feature run — Windows go-test determinism, macOS lane-death evidence, clamped go-test record naming, Mesh computing tab, go-flac 1.5.0, CodeQL action commit pins (2026-11-30)
 
 - **Windows go-test determinism (run 46404135604 root cause)**: the

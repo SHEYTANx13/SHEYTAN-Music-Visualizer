@@ -9,7 +9,7 @@ describe; this page is the orientation layer.
 | Package | Owns |
 | --- | --- |
 | `cmd/sheytan-music-visualizer` | CLI authority: flag parsing, `--version`, `--self-check` (foundation invariants, machine-readable result file), `--export-cli`, world-OBJ export. It never opens a window. |
-| `cmd/app-wails` | THE product desktop entry: bootstrap-first logging, then the Wails v3 single-window web shell (`internal/transport/wails.BuildApp`, `//go:build purego && sheytan_nogpu`). `--version` / `--build-info-json` print identity and exit; the desktop product executable ships from this package. |
+| `cmd/app-wails` | THE product desktop entry: bootstrap-first logging, then the Wails v3 single-window web shell (`internal/transport/wails.BuildApp`, `//go:build purego && sheytan_nogpu`). `--version` / `--build-info-json` print identity and exit; the desktop product executable ships from this package as `SHEYTAN-MV.exe` — the single `.exe` in the Windows package (owner blueprint 30 Nov 2026 §02; the CLI authority below is a CI-only tool, built into `ci-logs/tools`, never packaged). |
 | `cmd/app-android` | The gomobile/x-mobile carrier (`gui_mobile.go` glue, headless variant for CI self-check evidence). No go-gui, no Fyne. |
 | `cmd/ci-log-collector` | Consolidated plain-text run report (`log.txt`); stdlib-only so it builds even when the app dependency graph is broken. |
 | `internal/apppaths` | THE data-layout authority: portable vs installed mode resolution, directory bootstrap, legacy-log migration (copy, never move). |
@@ -97,15 +97,15 @@ real-time preview canvas is owned by the native render stack.
 - Exactly ONE Wails top-level window (`main`); the workspace
   destinations are in-page tabs rendered from the canonical
   `DestinationCatalog` (`/api/destinations`), including honest empty
-  states for unavailable destinations. Every destination is a live
-  surface: the Worlds tab (run 46168717789) serves the real per-track
-  multi-scene world plan (`/api/worlds`, internal/mvplan) with honest
-  no-track/pending/ready states; the Mesh tab (run 46404135604) serves
-  the deterministic mesh/geometry budget of the active visualizer mode
-  at the user's export resolution (`/api/meshplan`, internal/meshplan)
-  — real numbers derived from the renderer's own geometry constants,
-  with the plan itself stating that the native renderers draw
-  primitives directly; user graphic assets live in
+  states for unavailable destinations. Every available destination is
+  a live surface: the Worlds tab (run 46168717789) serves the real
+  per-track multi-scene world plan (`/api/worlds`, internal/mvplan)
+  with honest no-track/pending/ready states; the Mesh tab is a
+  disabled SOON placeholder since run 46433482212 (owner blueprint
+  30 Nov 2026 §05) — the `/api/meshplan` backend
+  (internal/meshplan) is kept for the later scene-runtime workstream,
+  but the tab does not surface a half-deployed feature; user graphic
+  assets live in
   `internal/userassets` (`<data root>/user-assets`, imported through
   the native dialog, served as metadata + validated-ID previews at
   `/api/assets` and consumed by the CPU renderer's background overlay

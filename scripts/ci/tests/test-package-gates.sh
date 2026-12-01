@@ -72,7 +72,9 @@ import sys, zipfile, pathlib
 base = pathlib.Path(sys.argv[1])
 app = "SHEYTAN-Music-Visualizer-windows-x64"
 files = {
-    f"{app}/sheytan-music-visualizer.exe": "MZ-dummy",
+    # RUN 46433482212 one-EXE package contract: the only exe is the
+    # product SHEYTAN-MV.exe.
+    f"{app}/SHEYTAN-MV.exe": "MZ-dummy",
     f"{app}/license.md": "license",
     f"{app}/readme.md": "readme",
     f"{app}/portable.mode": "",
@@ -152,7 +154,7 @@ P11PY
     mkdir -p "$P11DIR/tar-clean/$APP_DIR/tools/ffmpeg/bin" "$P11DIR/tar-clean/$APP_DIR/data" \
              "$P11DIR/tar-dirty/$APP_DIR/tools/ffmpeg/bin" "$P11DIR/tar-dirty/$APP_DIR/data"
     for d in tar-clean tar-dirty; do
-      printf 'MZ-dummy'   > "$P11DIR/$d/$APP_DIR/sheytan-music-visualizer.exe"
+      printf 'MZ-dummy'   > "$P11DIR/$d/$APP_DIR/SHEYTAN-MV.exe"
       printf 'license'    > "$P11DIR/$d/$APP_DIR/license.md"
       printf 'readme'     > "$P11DIR/$d/$APP_DIR/readme.md"
       : >               "$P11DIR/$d/$APP_DIR/portable.mode"
@@ -207,7 +209,7 @@ function New-MockStage([string]$baseDir) {
     $appDir = Join-Path $stageRoot 'SHEYTAN-Music-Visualizer-windows-x64'
     New-Item -ItemType Directory -Force -Path (Join-Path $appDir 'tools/ffmpeg/bin') | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $appDir 'data') | Out-Null
-    Set-Content -Path (Join-Path $appDir 'sheytan-music-visualizer.exe') -Value 'MZ-dummy' -NoNewline
+    Set-Content -Path (Join-Path $appDir 'SHEYTAN-MV.exe') -Value 'MZ-dummy' -NoNewline
     Set-Content -Path (Join-Path $appDir 'license.md') -Value 'CANONICAL-LICENSE-BYTES' -NoNewline
     Set-Content -Path (Join-Path $appDir 'readme.md') -Value 'readme' -NoNewline
     Set-Content -Path (Join-Path $appDir 'portable.mode') -Value '' -NoNewline
@@ -216,7 +218,7 @@ function New-MockStage([string]$baseDir) {
     return $stageRoot
 }
 $required = @(
-    'SHEYTAN-Music-Visualizer-windows-x64/sheytan-music-visualizer.exe',
+    'SHEYTAN-Music-Visualizer-windows-x64/SHEYTAN-MV.exe',
     'SHEYTAN-Music-Visualizer-windows-x64/license.md',
     'SHEYTAN-Music-Visualizer-windows-x64/readme.md',
     'SHEYTAN-Music-Visualizer-windows-x64/portable.mode',

@@ -301,6 +301,16 @@ var (
 		regexp.MustCompile(`^-- FAIL: `),
 		regexp.MustCompile(`^FAIL[ \t]+\S`),
 		regexp.MustCompile(`^ERROR:`),
+		// RUN 46433482212 repair (the macOS lane-death grammar gap): the
+		// runner's own kill-class messages were invisible to this scan.
+		// Three consecutive macOS lanes died with a STARTed journal, no
+		// gate records and no step records — exactly the signature of a
+		// lane killed mid-gates (job timeout / runner force-kill), whose
+		// only log evidence is the runner's kill message in a grammar no
+		// pattern matched. Both phrases are unique to GitHub's runner
+		// (never emitted by build tooling), so the match is unambiguous:
+		regexp.MustCompile(`has exceeded the maximum execution time`),
+		regexp.MustCompile(`The runner has received a shutdown signal`),
 	}
 	warningPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`::warning::`),

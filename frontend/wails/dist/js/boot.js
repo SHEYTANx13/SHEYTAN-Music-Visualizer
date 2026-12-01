@@ -28,7 +28,6 @@ import { loadAssets, wireAssets } from "./assets.js";
 import { refreshLogTail, wireRuntimeSurfaces } from "./runtime.js";
 import { exportNeedsPolling, loadExportStatus, wireExportControls } from "./exportpane.js";
 import { wireButtons, wireIntensityOptions, wireApplyPresetButtons } from "./commands.js";
-import { wireDragScroll } from "./drag.js";
 import { drawMusicVideoCanvas } from "./canvas.js";
 import { wireMaintenance } from "./maintenance.js";
 import { refreshLayoutPolicy, startLayoutPolicy } from "./layoutpolicy.js";
@@ -135,7 +134,18 @@ export function boot() {
     wireRuntimeSurfaces();
     wireGlobalErrorSurface();
     wirePollingRecovery();
-    wireDragScroll();
+    /* RUN 46433482212 (owner blueprint 30 Nov 2026 §05, scroll-stability
+     * defect): the generic pointer drag-to-scroll handler (drag.js) is
+     * TEMPORARILY unwired. It wrote scrollTop = startScroll - dy after a
+     * 4 px pointer move on every pane — capturing the pointer and calling
+     * preventDefault on wheel-adjacent interactions, text selection,
+     * scrollbar drags, inputs, sliders and buttons — the blueprint's
+     * concrete suspect for the scroll-jumps / scroll-conflict defect. One
+     * intentional vertical scroll owner per tab remains: the native .pane
+     * scroll (overflow-y:auto with a stable flex height). drag.js stays on
+     * disk for a later dedicated non-interactive drag surface; do not
+     * rewire it without excluding inputs, selects, sliders, buttons,
+     * links and scrollbar drags (blueprint §05). */
     startLayoutPolicy();
     loadAll();
     startTransportPolling();

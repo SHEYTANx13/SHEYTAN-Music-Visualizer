@@ -85,11 +85,25 @@ export function renderTabs() {
         label.className = "tab-label";
         label.textContent = String(dest.title);
         btn.appendChild(label);
-        if (!dest.available) btn.classList.add("tab-unavailable");
-        btn.addEventListener("click", () => {
-            hideTip();
-            activateTab(String(dest.id));
-        });
+        if (!dest.available) {
+            /* RUN 46433482212 (owner blueprint 30 Nov 2026 §05): an
+             * unavailable destination is TRULY disabled — native disabled
+             * property, aria-disabled, a visible SOON label, no activation
+             * handler at all, and non-interactive styling. The tooltip
+             * still carries the honest empty state. */
+            btn.disabled = true;
+            btn.setAttribute("aria-disabled", "true");
+            btn.classList.add("tab-unavailable");
+            const soon = document.createElement("span");
+            soon.className = "tab-soon";
+            soon.textContent = "SOON";
+            btn.appendChild(soon);
+        } else {
+            btn.addEventListener("click", () => {
+                hideTip();
+                activateTab(String(dest.id));
+            });
+        }
         wireTouchTip(btn);
         strip.appendChild(btn);
     }
@@ -113,6 +127,17 @@ export function renderTabs() {
 export function activateTab(destID, options) {
     const strip = $("tabstrip");
     if (!strip) return;
+    /* RUN 46433482212 (owner blueprint 30 Nov 2026 §05): an unavailable
+     * destination can never become or stay active — e.g. a persisted
+     * layout that still points at mesh falls through to the first
+     * available destination instead. */
+    const wanted = state.destinations.find((d) => String(d.id) === String(destID));
+    if (wanted && !wanted.available) {
+        const fallback = state.destinations.find((d) => d.available);
+        if (fallback && String(fallback.id) !== String(destID)) {
+            return activateTab(String(fallback.id), options);
+        }
+    }
     hideTip();
     for (const btn of strip.querySelectorAll(".tab")) {
         btn.classList.toggle("active", btn.dataset.dest === destID);

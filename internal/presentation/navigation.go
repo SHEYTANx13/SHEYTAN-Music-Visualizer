@@ -72,13 +72,17 @@ func DestinationCatalog() []DestinationInfo {
 		// honest no-track/pending/ready states (no fake worlds).
 		{ID: DestWorlds, Title: "Worlds", Icon: "worlds", Order: 3, Available: true,
 			Description: "The per-track multi-scene world plan: chapters, world elements, camera and lighting derived from the measured Song DNA."},
-		// Run 46404135604: the Mesh tab computes the REAL deterministic
-		// mesh/geometry budget of the active visualizer mode (grounded in
-		// the renderer's own constants) for the user's export resolution —
-		// the scene-runtime contract of blueprint UI-MV-01 §05. It states
-		// honestly that the native renderers draw primitives directly.
-		{ID: DestMesh, Title: "Mesh", Icon: "mesh", Order: 4, Available: true,
-			Description: "The deterministic mesh/geometry budget of the active visualizer mode: vertices, triangles, topology and bytes, computed from the real renderer geometry."},
+		// Run 46433482212 (owner blueprint 30 Nov 2026 §05 — the Mesh
+		// surface decision REPLACES the run-46404135604 presentation):
+		// the mesh tab is a placeholder for a feature the product has
+		// not shipped, so it is a disabled SOON destination: honest
+		// empty state, no activation, no fake mesh capability. The
+		// meshplan backend and its /api/meshplan route are KEPT for the
+		// later scene-runtime workstream (blueprint §08/§09); the pane
+		// files stay on disk but are unreachable from the tab strip.
+		{ID: DestMesh, Title: "Mesh", Icon: "mesh", Order: 4, Available: false,
+			EmptyState:  "Mesh computing is in development — coming soon. The tab stays disabled until the mesh surface ships; nothing here is rendered or computed in this build.",
+			Description: "Mesh computing (planned). Disabled in this build — the placeholder keeps the destination slot without surfacing a half-deployed feature."},
 		{ID: DestTemplates, Title: "Templates", Icon: "templates", Order: 5, Available: true,
 			Description: "Built-in visualizer presets with their real parameters; the rendered frames stay native-shell surfaces."},
 		{ID: DestLibrary, Title: "Library", Icon: "library", Order: 6, Available: true,

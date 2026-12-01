@@ -266,7 +266,13 @@ jobs:
       # runtime execution needs a Windows runner with WebView2 - the
       # hosted windows-latest image has it; the app-window launch is
       # verified by the package self-check observer below).
-      - name: Build Wails v3 web shell (app-wails.exe, primary desktop product)
+      # RUN 46433482212 (owner blueprint 30 Nov 2026 §02): the product
+      # executable's final name is SHEYTAN-MV.exe (the one EXE the
+      # package ships); these job-level steps are compile smokes of the
+      # same cmd/app-wails package in extra profiles and are NOT the
+      # package binary (the package binary is built by
+      # scripts/build/build-windows.ps1 as bin/SHEYTAN-MV.exe).
+      - name: Build Wails v3 web shell (SHEYTAN-MV.exe product name, primary desktop product)
         shell: pwsh
         env:
           CGO_ENABLED: '0'
@@ -274,15 +280,15 @@ jobs:
         run: |
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Wails v3 web shell (app-wails.exe, purego cgo-free)
+      - name: Build Wails v3 web shell (SHEYTAN-MV product package, purego cgo-free smoke)
         shell: pwsh
         env:
           CGO_ENABLED: '0'
           SHEYTAN_BUILD_COMMIT: ${{ github.sha }}
         run: |
-          go build -tags "purego,sheytan_nogpu" -o ci-logs/app-wails.exe ./cmd/app-wails
+          go build -tags "purego,sheytan_nogpu" -o ci-logs/SHEYTAN-MV-smoke.exe ./cmd/app-wails
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Output "app-wails.exe built (purego, sheytan_nogpu profile; CPU renderer honest fallback)"
+          Write-Output "SHEYTAN-MV product shell built (purego, sheytan_nogpu profile; CPU renderer honest fallback; smoke copy only — the package binary comes from build-windows.ps1)"
 
       # ------------------------------------------------------------------
       # CANONICAL ONE-PACKAGE CONTRACT (run 42939743766 §5, replacing the
@@ -933,10 +939,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # RUN 46433482212 repair (no silent skip cascade): the default step
+      # condition is success(), so ANY failure in these pre-script steps
+      # skipped the build script entirely — the lane then failed at the
+      # verify/upload steps with no evidence of WHICH step died. Under
+      # !cancelled() every step still runs and names its own failure (a
+      # missing toolchain reaches the script and fails its named gates).
       - name: Bootstrap CI log directories (guaranteed evidence)
+        if: ${{ !cancelled() }}
         run: bash scripts/ci/bootstrap-logs.sh
 
       - name: Setup Go
+        if: ${{ !cancelled() }}
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -952,6 +966,7 @@ jobs:
       # sed, and this binary (or the python bootstrap fallback) owns the
       # contract.
       - name: Build sanitizer tool
+        if: ${{ !cancelled() }}
         run: |
           set -Eeuo pipefail
           CI_BIN="$PWD/.ci-bin"
@@ -989,6 +1004,7 @@ jobs:
           bash scripts/ci/tests/test-loud-death.sh
 
       - name: Build and verify macOS arm64 desktop app
+        if: ${{ !cancelled() }}
         env:
           SHEYTAN_BUILD_COMMIT: ${{ github.sha }}
           SHEYTAN_BUILD_VERSION: BETA
@@ -1179,7 +1195,47 @@ jobs:
             echo "--- package-macos gate-result record (absence = gate never executed) ---"
             cat ci-logs/gate-results/package-macos.result.json 2>/dev/null || echo "ERROR: no package-macos gate-result record exists (absence is NOT PASS)"
             echo "--- lane progress journal (last START without a DONE pins where the lane died) ---"
-            cat ci-logs/macos-lane-progress.txt 2>/dev/null || echo "ERROR: no lane progress journal exists (the build step never started its gates on this runner)"
+            # RUN 46433482212 repair (the surviving-witness contract): the
+            # three consecutive macOS lanes died with a STARTed journal, no
+            # gate records and no step records — the build step's console
+            # segment either lost runner-side or the step killed mid-gates
+            # (the kill-class runner messages are now collector patterns).
+            # This verify step's segment is the PROVEN survivor (its five
+            # diagnostics were extracted in every red run), but the journal
+            # it printed was plain text — invisible to the collector's
+            # record grammar. The journal and the build log tail are now
+            # re-emitted as ERROR: records, so the extract itself names
+            # where the lane died and where the time went.
+            if [ -f ci-logs/macos-lane-progress.txt ]; then
+              echo "ERROR: lane progress journal EXISTS; re-emitting it as extract-visible records"
+              while IFS= read -r jl; do
+                [ -n "$jl" ] && printf 'ERROR: lane journal: %s\n' "$jl"
+              done < ci-logs/macos-lane-progress.txt
+              last_open="$(awk '{ if ($2 == "START") { last = $3; open = 1 } else { open = 0 } } END { if (open == 1) print last; else print "" }' ci-logs/macos-lane-progress.txt)"
+              if [ -n "$last_open" ]; then
+                echo "ERROR: macOS lane died at or below gate '$last_open' (last journal START without a DONE/FAILRC/SKIP); the build step's own records were lost with its console segment or the step was killed mid-gates — the gate-time evidence artifact preserves the journal and any gate results"
+              else
+                echo "ERROR: lane journal shows no open START; the journal lines above are the authoritative progress evidence"
+              fi
+            else
+              echo "ERROR: no lane progress journal exists (the build step never started its gates on this runner)"
+            fi
+            echo "--- gate results written so far (which gates actually executed and concluded) ---"
+            if ls ci-logs/gate-results/*.result.json >/dev/null 2>&1; then
+              for gr in ci-logs/gate-results/*.result.json; do
+                printf 'ERROR: gate result present: %s\n' "$(basename "$gr")"
+              done
+            else
+              echo "ERROR: no gate-results JSON exists — the script died before its first ci_capture gate concluded"
+            fi
+            echo "--- tail of the build step's own durable log (segment loss cannot erase this file) ---"
+            if [ -f ci-logs/phase2-build.log ]; then
+              tail -n 30 ci-logs/phase2-build.log 2>/dev/null | while IFS= read -r tl; do
+                printf 'ERROR: build log tail: %s\n' "$tl"
+              done
+            else
+              echo "ERROR: no ci-logs/phase2-build.log — the build script died before its first note()"
+            fi
             exit 1
           fi
           actual_bytes="$(wc -c < "$zip")"

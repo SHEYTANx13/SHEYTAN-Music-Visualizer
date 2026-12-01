@@ -194,10 +194,10 @@ def scan_archive(package_path: str) -> tuple[bool, bool, int]:
         # forbid-bundled-media-tools: a Go+Fyne+wgpu binary is
         # legitimately ~35-50 MiB; the exact-name match keeps every
         # other file under the bound).
-        if leaf in ("sheytan-music-visualizer", "sheytan-music-visualizer.exe",
-                    "app-gogui", "app-gogui.exe"):
-            # Run 45297707372 ship-the-shell: the product desktop shell
-            # is exempt beside the CLI authority (same 35-50 MiB class).
+        # RUN 46433482212 (blueprint 30 Nov 2026 §02): the package's
+        # only executable is the product SHEYTAN-MV.exe (the retired
+        # app-gogui names must not return).
+        if leaf in ("sheytan-mv", "sheytan-mv.exe"):
             continue
         if msize > MAX_FILE_BYTES:
             clean = False

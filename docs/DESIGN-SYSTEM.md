@@ -94,21 +94,19 @@ anywhere. The Settings pane renders the live measurement verbatim
 decorative motion on this layer; layout properties are never
 transitioned.
 
-## Mesh tab (mesh computing)
+## Mesh tab (mesh computing — disabled SOON placeholder)
 
-The Mesh tab (run 46404135604) renders the deterministic
-mesh/geometry budget served by `/api/meshplan`
-(`internal/meshplan`): vertices, triangles, indices, topology and
-bytes for the ACTIVE visualizer mode (plus the optional dimmed
-background layer) at the user's real export resolution (the Export
-pane's selects are the plan's target). Every number is grounded in
-the renderer's own geometry constants (perceptual bin count, radial
-segments, particle cap, spectrogram history, tunnel rings, waveform
-window) and the integrity test pins those constants 1:1 against the
-renderer packages. The plan states its own boundary verbatim in the
-pane: the native renderers draw primitives directly, and the mesh
-budget is the scene-runtime contract the blueprint (UI-MV-01 §05)
-consumes — the surface never implies mesh hardware work that has not
-happened. The pane is layout-policy driven (`prefer-wide` profile,
-state-preserving like every other tab) and reuses the shared
-card/kv components with tokens-only styling (`css/mesh.css`).
+The Mesh tab is a disabled SOON destination since run 46433482212
+(owner blueprint 30 Nov 2026 §05): a placeholder for a mesh surface
+the product has not shipped must not surface a half-deployed feature,
+so the catalog entry is `available=false` with an honest empty state,
+the tab is natively disabled (`disabled` + `aria-disabled`, no
+activation handler, a visible SOON badge `.tab-soon` in
+`css/tabstrip.css`), and an unavailable destination can never become
+or stay active (a persisted layout pointing at mesh falls through to
+the first available destination). The `/api/meshplan` backend
+(`internal/meshplan` — the deterministic mesh/geometry budget grounded
+1:1 in the renderer's geometry constants) and the pane files
+(`js/meshpane.js`, `css/mesh.css`) are KEPT for the later
+scene-runtime workstream (blueprint §08/§09); they are unreachable
+from the tab strip until the mesh surface ships.

@@ -30,20 +30,22 @@ machine. No account, no telemetry, no bundled codec binaries.
 >   states (detected/available/selected/executed/verified) are exact and
 >   software adapters are never labeled GPU.
 
-## Launching the app (run 46121470729 ship-the-shell truth)
+## Launching the app (one-EXE package contract, run 46433482212)
 
-The packaged product executable is the **Wails web shell** —
-`app-wails.exe` (Windows package), `app-wails` (Linux package), or the
-`.app` bundle's `SHEYTAN-Music-Visualizer` binary (macOS, which IS the
-Wails shell as `CFBundleExecutable`). Launch THAT file; it opens the
-real window, carries the SHEYTAN icon (Windows: resource.syso compiled
-from `assets/windows/app.rc`; macOS: `AppIcon.icns` in the bundle;
-Linux: the freedesktop hicolor PNG in the package + the runtime icon
-from `internal/appicon`), and its version label is BETA. The Windows
-and Linux packages also ship `sheytan-music-visualizer` — the CLI
-authority — as a CONSOLE companion
-for scripting, `--version`, `--self-check` and headless export; it
-opens no window by design.
+The packaged product executable is the **Wails web shell**, shipped
+under its final product name — `SHEYTAN-MV.exe` (Windows package: the
+package's ONLY `.exe`), `app-wails` (Linux package), or the `.app`
+bundle's `SHEYTAN-Music-Visualizer` binary (macOS, which IS the Wails
+shell as `CFBundleExecutable`). Launch THAT file; it opens the real
+window, carries the SHEYTAN icon (Windows: resource.syso compiled from
+`assets/windows/app.rc`; macOS: `AppIcon.icns` in the bundle; Linux:
+the freedesktop hicolor PNG in the package + the runtime icon from
+`internal/appicon`), and its version label is BETA. The Windows
+package ships exactly one executable (owner blueprint 30 Nov 2026
+§02); the CLI authority (`sheytan-music-visualizer`) is a CI-only tool
+— built into `ci-logs/tools` by the Windows build script for
+`--version`, `--self-check` and headless export automation — and is
+never part of the consumer package.
 
 Every launch writes first-byte diagnostics: the startup banner (exact
 build identity, OS/arch, PID, data mode, log path) is the FIRST record
@@ -125,7 +127,7 @@ palettes used by the visualizer (`internal/visualizer`).
 
 | Capability | Status |
 |---|---|
-| Studio shell: top command bar, eleven workspace tabs (Home/Studio/Worlds/Templates/Library/Export/Requirements/Downloads/System Files/Settings/Diagnostics), library, live preview, inspector, transport, export dialog | DELIVERED (Wails v3 web shell `cmd/app-wails` + `internal/transport/wails` + embedded `frontend/wails/dist` with SHEYTAN token theme — THE product desktop shell; the former native Go-Gui shell was retired, see docs/architecture.md "Historical shells") |
+| Studio shell: top command bar, thirteen workspace destinations (Home/Studio/Worlds/Mesh [SOON placeholder]/Templates/Library/Song DNA/Export/Requirements/Downloads/System Files/Settings/Diagnostics), library, live preview, inspector, transport, export dialog | DELIVERED (Wails v3 web shell `cmd/app-wails` + `internal/transport/wails` + embedded `frontend/wails/dist` with SHEYTAN token theme — THE product desktop shell; the former native Go-Gui shell was retired, see docs/architecture.md "Historical shells") |
 | Import WAV (int16/int24/int32 + IEEE float32), MP3, FLAC, Ogg/Vorbis via first-party Go decoders | DELIVERED (`internal/audio`) |
 | Import AAC/M4A/ALAC via the user's local FFmpeg (optional adapter, never bundled) | DELIVERED as an optional adapter (`internal/audio/decoders_ffmpeg.go`; registers only when FFmpeg is present) |
 | Layered compositions: a dimmed background mode behind the primary mode | DELIVERED (CPU renderer, deterministic, bounded intensity; `internal/render`) |

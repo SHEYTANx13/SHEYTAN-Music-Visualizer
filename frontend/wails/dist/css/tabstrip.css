@@ -111,6 +111,25 @@
     opacity: 0.8;
 }
 
+/* RUN 46433482212 (owner blueprint 30 Nov 2026 §05): the visible SOON
+   label on a truly disabled destination. A bounded token-styled badge
+   (small caps, reduced emphasis) — readable, non-interactive, never
+   the only state carrier (the tooltip carries the honest empty state
+   and aria-disabled + native disabled carry it to assistive tech). */
+.tab-soon {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--c-line-divider);
+    background: var(--c-surface-deepCharcoal);
+    color: var(--c-text-secondary);
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 1.4;
+}
+
 /* ------------------------------------------------------------------ */
 /* Tab summary tooltip (hover / keyboard focus / touch long-press)     */
 /* ------------------------------------------------------------------ */

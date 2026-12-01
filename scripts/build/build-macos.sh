@@ -32,6 +32,14 @@
 # the bash-3.2-safe forms build-linux.sh already proved hosted).
 set -Eeuo pipefail
 
+# RUN 46433482212 repair (lane-start pin): the very first durable line,
+# written before loud-death.sh sourcing, before capture.sh, before cd —
+# so "the script body was REACHED" is file-backed evidence even if a
+# sourced contract or the toolchain section kills the script before the
+# first journaled gate. The verify step re-emits this journal as
+# extract-visible ERROR records (the surviving-witness contract).
+printf '%s LANE-START build-macos.sh sourced; workspace=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${GITHUB_WORKSPACE:-unset}" >> "${GITHUB_WORKSPACE:-.}/ci-logs/macos-lane-progress.txt" 2>/dev/null || true
+
 # RUN 46188188887 loud-death evidence contract, sourced FIRST — before
 # capture.sh, before cd, before anything at all can fail. Run
 # 46188188887 proved the ERR-trap-only design still leaves a zero-

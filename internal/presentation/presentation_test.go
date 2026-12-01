@@ -3,6 +3,7 @@ package presentation
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -27,6 +28,43 @@ func TestDestinationCatalogComplete(t *testing.T) {
 // order, inserts missing canonical destinations at their canonical
 // position, drops unknown ids and dedupes — always producing a valid
 // permutation.
+// RUN 46433482212 (owner blueprint 30 Nov 2026 §05): the mesh surface is
+// a disabled SOON destination — the catalog must keep exactly one
+// unavailable entry, carrying an honest empty state, while every other
+// destination stays available. The reconcile keeps the mesh slot (the
+// destination remains canonical), so persisted layouts keep their shape.
+func TestMeshDestinationIsDisabledSoon(t *testing.T) {
+	catalog := DestinationCatalog()
+	if len(catalog) != len(Destinations) {
+		t.Fatalf("catalog has %d entries, want %d", len(catalog), len(Destinations))
+	}
+	unavailable := 0
+	var mesh *DestinationInfo
+	for i := range catalog {
+		if catalog[i].Available {
+			continue
+		}
+		unavailable++
+		if catalog[i].ID == DestMesh {
+			mesh = &catalog[i]
+		}
+	}
+	if unavailable != 1 || mesh == nil {
+		t.Fatalf("exactly one unavailable destination (mesh) expected, got %d unavailable (mesh found: %v)", unavailable, mesh != nil)
+	}
+	if strings.TrimSpace(mesh.EmptyState) == "" {
+		t.Fatalf("the disabled mesh destination must carry a non-empty honest empty state")
+	}
+	if !strings.Contains(mesh.EmptyState, "coming soon") {
+		t.Fatalf("mesh empty state must state the honest SOON condition, got %q", mesh.EmptyState)
+	}
+	for _, info := range catalog {
+		if info.ID != DestMesh && !info.Available {
+			t.Fatalf("destination %s must stay available; only mesh is the SOON placeholder", info.ID)
+		}
+	}
+}
+
 func TestReconcileDestinationOrderLegacySet(t *testing.T) {
 	legacy := []Destination{
 		DestHome, DestStudio, DestWorlds, DestTemplates, DestLibrary,
