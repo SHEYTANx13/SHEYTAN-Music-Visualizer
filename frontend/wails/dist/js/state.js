@@ -7,6 +7,12 @@
 
 export const state = {
     destinations: [],
+    /* Run 46691002667 task 2: the ACTIVE destination survives every
+     * re-render of the tab strip (loadAll/recovery). Previously the
+     * strip was wiped and rebuilt, the active marker was lost, and the
+     * user was silently thrown back to the first (home) tab — the
+     * "redirected to the main tab" complaint. */
+    activeDest: null,
     commands: null,
     settings: null,
     presets: [],

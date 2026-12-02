@@ -102,6 +102,12 @@ type PlayEvent struct {
 // Transport is one track's playback state machine. It is safe for
 // concurrent use (UI goroutines call it; the device goroutine consumes
 // the counting reader).
+// PanicHook receives one report per contained sink-delivery panic
+// (run 46691002667 comprehensive logging: containment must never be
+// silent). The shell installs it at startup; nil keeps pure
+// containment. Swapped only before transports exist (startup).
+var PanicHook func(op string, r any)
+
 type Transport struct {
 	mu sync.Mutex
 
@@ -224,7 +230,20 @@ func (t *Transport) emitLocked(ev PlayEvent) {
 	}
 	// Deliver after unlock via a tiny trampoline: the sink must be able
 	// to call transport accessors without deadlocking.
-	go func() { defer func() { _ = recover() }(); f(ev) }()
+	// Run 46691002667: containment stays, but it is no longer silent —
+	// the shell-installed PanicHook reports the panic into the runtime
+	// log. The hook call itself is panic-guarded.
+	go func() {
+		defer func() {
+			if r := recover(); r != nil && PanicHook != nil {
+				func() {
+					defer func() { _ = recover() }()
+					PanicHook("transport.play-sink", r)
+				}()
+			}
+		}()
+		f(ev)
+	}()
 }
 
 // Play starts or resumes playback. Resuming from a paused position

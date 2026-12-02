@@ -135,22 +135,81 @@ as a deliberate USER action. Live display changes (window moved to
 another monitor, OS scale changed) are handled by the live layout
 policy above — not by re-baselining the snapshot.
 
-## UI error capture into the runtime log (run 46550921922 task 2)
+## Comprehensive runtime logging (runs 46550921922 task 2 + 46691002667 task 1)
 
-Uncaught exceptions, unhandled promise rejections and console
-error/warning output are captured (js/uilog.js) and posted to
-`POST /api/uilog` (internal/transport/wails/service_uilog.go), which
-writes each record through the LIVE application log with the same
+One live log carries BOTH sides of the application; nothing visible
+is silent.
+
+**Frontend capture (run 46550921922).** Uncaught exceptions,
+unhandled promise rejections, console error/warning output AND (run
+46691002667) pane-visible API failures (js/api.js `showAPIError`)
+are captured (js/uilog.js) and posted to `POST /api/uilog`
+(internal/transport/wails/service_uilog.go), which writes each
+record through the LIVE application log with the same
 severity/component/timestamp line contract as the Go records — UI
 errors are traceable in the Diagnostics log tail next to backend
 errors. The intake is bounded and deduped on BOTH sides (client
 counting + a token bucket; a server-side dedupe window plus a hard
-256-record session budget with one honest exhaustion warning). Payloads
-carry error text, source file:line and counts only — no user content,
-no paths, no credentials; the ASCII log handler redacts
-credential-shaped material at write time. A refused record is surfaced
-once in the status strip ("kept locally only") and never crashes the
-shell.
+256-record session budget with one honest exhaustion warning).
+Payloads carry error text, source file:line and counts only — no
+user content, no paths, no credentials; the ASCII log handler
+redacts credential-shaped material at write time. A refused record
+is surfaced once in the status strip ("kept locally only") and
+never crashes the shell.
+
+**Backend coverage (run 46691002667).** Previously the web-shell
+backend logged only its startup banner; every visible failure below
+it was log-invisible. Now: (1) the facade logs every command
+outcome — invalid/unknown input as WARN `command.invalid`, refused
+operations as ERROR `command.rejected`, consequential mutating
+commands as INFO `command ok`, each carrying the command id and
+reason (`service.go` `logCommandOutcome`); (2) the studio mirrors
+its consequential lifecycle events from the single `emit()` choke
+point (`import.*`, `analysis.*`, `export.*`, `project.*`; failures
+ERROR, completions INFO; progress-class events are excluded — they
+are high-frequency and carry no new failure information); (3)
+terminal play outcomes log (`play.failed` ERROR, `play.superseded`
+WARN, `play.device` INFO); (4) containment is never silent — a
+panic in the `/api/command` handler is logged with a stack AND
+answered as a typed 500, a mediatools-installer panic logs through
+the same `logPanic` writer, the studio play dispatcher records
+`play.sink.panic`, and the transport trampoline reports through the
+shell-installed `playback.PanicHook`. Every logging helper is
+panic-guarded and nil-safe: a broken log can never break the
+operation that produced the record.
+
+**Reading the log.** The Diagnostics log tail renders one styled
+line per record with severity classes (ERROR red, WARN gold;
+js/runtime.js `renderLogTail`, textContent-only — log content can
+never inject markup).
+
+## Error surface policy (run 46691002667 task 2)
+
+The global error banner is a PASSIVE alert: it states the failure
+honestly and carries a dismiss control — never a persistent Retry
+button. Recovery is owned by the bounded background loop in
+boot.js, which re-runs the staged refresh while the API is
+unhealthy and restores the fast tick on success WITHOUT navigating
+the user. The active workspace destination is tracked
+(`state.activeDest`) and survives every tab-strip re-render, so a
+recovery pass (or any refresh) can never throw the user back to
+the first tab — the workflow the user is in is preserved.
+
+## DNA-to-video workflow (run 46691002667 task 3)
+
+A ready Song DNA — or a ready world plan — leads directly into
+music-video creation: a one-click `Create music video` (DNA pane)
+or `Render this world to video` (Worlds pane) action starts the
+real Go export pipeline (`export.start` with no overrides — the
+facade attaches the live visualizer configuration the DNA already
+shaped) with the native save dialog, then live progress in the
+Export tab. The dialog-cancel outcome is reported honestly (no
+video written), never as a fake success. When the FFmpeg/FFprobe
+engines are missing or unusable, the same action routes the user
+to the one-click Downloads install, and the Export pane mirrors
+the real media-tools state in a guidance row
+(`exportpane.js updateEngineNote`) — engine absence is a guided
+state, not a dead end.
 
 ## Mesh tab (mesh computing — disabled SOON placeholder)
 

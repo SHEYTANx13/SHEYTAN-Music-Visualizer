@@ -29,7 +29,7 @@
  *     payload is error text, source locations and counts only.
  */
 
-import { setStatus } from "./api.js";
+import { setStatus, setUIErrorReporter } from "./api.js";
 
 const DEDUPE_WINDOW_MS = 10000;
 const FLUSH_DELAY_MS = 1500;
@@ -162,12 +162,26 @@ function extractSource(ev) {
     return file || "";
 }
 
+/* reportShellEvent routes one shell-visible event (e.g. a pane
+ * API failure from api.js) into the same bounded, deduped,
+ * rate-limited intake as the console/uncaught captures.
+ * Run 46691002667 comprehensive runtime logging. */
+export function reportShellEvent(level, kind, component, message, source, stack) {
+    recordUIEvent(level, kind, component, message, source || "", stack || "");
+}
+
 /* Install the capture. Called once from boot(); re-invocation is a
  * no-op (the handlers must never stack). */
 let installed = false;
 export function installUILogCapture() {
     if (installed) return;
     installed = true;
+
+    /* Run 46691002667: every pane-visible API failure becomes a
+     * logged record (severity error, component ui/api) — the user
+     * no longer sees errors the log never heard about. */
+    setUIErrorReporter((message) =>
+        recordUIEvent("error", "api-error", "ui/api", String(message == null ? "" : message), "", ""));
 
     window.addEventListener("error", (ev) => {
         const msg = ev && ev.message ? ev.message : "unknown script error";

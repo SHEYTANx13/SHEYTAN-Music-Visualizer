@@ -11,17 +11,82 @@
 import { fetchJSON, postCommand, showAPIError, setStatus } from "./api.js";
 import { $, setText, setBusy } from "./dom.js";
 import { runCommand } from "./commands.js";
+import { state } from "./state.js";
+import { activateTab } from "./tabs.js";
 
 export async function loadExportStatus() {
     try {
         const doc = await fetchJSON("/api/export");
+        state.exportJob = doc;
         renderExportStatus(doc);
     } catch (err) {
         showAPIError(err.message);
     }
 }
 
+/* ENGINE_STATES that mean "cannot render right now": the honest
+ * guidance row replaces the silent failure the user experienced
+ * (run 46691002667 task 3 — a ready DNA + missing FFmpeg used to
+ * dead-end in a typed error with no path forward). */
+const ENGINE_BLOCKED_STATES = new Set([
+    "not-installed", "failed", "repair-needed", "unsupported-platform",
+]);
+
+/* updateEngineNote mirrors the real media-tools state into the
+ * Export pane. state.media comes from the Downloads surface loader
+ * (bounded tick); until it lands the note stays hidden — never a
+ * invented warning. */
+export function updateEngineNote() {
+    const note = $("export-engine");
+    if (!note) return;
+    const st = String((state.media && state.media.state) || "");
+    const blocked = ENGINE_BLOCKED_STATES.has(st);
+    note.hidden = !blocked;
+    if (blocked) {
+        setText($("export-engine-text"),
+            `the FFmpeg/FFprobe engines are ${st === "not-installed" ? "not installed yet" : "not usable (" + st + ")"} — exports need them to render video. Install them with one click in Downloads.`);
+    }
+}
+
+/* createMusicVideoFromDNA is the one-click DNA->video workflow entry
+ * (run 46691002667 task 3): a ready Song DNA leads to an actual
+ * music-video render with DNA-derived visual defaults (the facade
+ * attaches the live config the DNA already shaped). When the render
+ * engines are missing the user is guided to the one-click install
+ * instead of a dead end. */
+export async function createMusicVideoFromDNA(btn) {
+    const st = String((state.media && state.media.state) || "unknown");
+    if (ENGINE_BLOCKED_STATES.has(st) || st === "unknown") {
+        activateTab("downloads");
+        setStatus("the FFmpeg/FFprobe engines are required to render the video — start the one-click download below");
+        return;
+    }
+    setBusy(btn, true, "Opening...");
+    setStatus("choose the destination in the native save dialog — the render starts immediately");
+    try {
+        await postCommand("export.start", {});
+        /* The command resolves only after the native dialog closes.
+         * The export state is the OBSERVED truth afterwards: running
+         * (a destination was chosen) or idle (the dialog was closed
+         * without one — reported honestly, never a fake success). */
+        await loadExportStatus();
+        activateTab("export");
+        const job = state.exportJob || {};
+        if (String(job.state) === "running") {
+            setStatus("rendering — live progress is in the Export tab");
+        } else {
+            setStatus("the save dialog closed without a destination — no video was written; Export tab is ready when you are");
+        }
+    } catch (err) {
+        showAPIError(err.message);
+        setStatus(`could not start the render — ${err.message}`);
+    } finally {
+        setBusy(btn, false);
+    }
+}
+
 function renderExportStatus(doc) {
+    updateEngineNote();
     const stateEl = $("export-state");
     if (!stateEl) return;
     const st = String(doc.state || "idle");

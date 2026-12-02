@@ -27,6 +27,7 @@ import (
 	"archive/zip"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -54,6 +55,28 @@ func (s *SheytanService) runtimeLog() *logging.Log {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.rtLog
+}
+
+// logPanic records one contained panic with the busy goroutine's
+// stack into the live log (run 46691002667 comprehensive logging:
+// containment is never silent). Never panics itself.
+func (s *SheytanService) logPanic(op string, r any) {
+	lg := s.runtimeLog()
+	if lg == nil {
+		return
+	}
+	logger := lg.Logger()
+	if logger == nil {
+		return
+	}
+	defer func() { _ = recover() }()
+	buf := make([]byte, 4096)
+	n := runtime.Stack(buf, false)
+	logger.Error("contained panic",
+		slog.String("component", "shell"),
+		slog.String("operation", op),
+		slog.String("panic", fmt.Sprintf("%v", r)),
+		slog.String("stack", string(buf[:n])))
 }
 
 // bundleSource is one file that goes into the diagnostics bundle.

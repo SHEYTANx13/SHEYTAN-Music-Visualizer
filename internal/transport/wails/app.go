@@ -13,10 +13,12 @@ package wails
 import (
 	"fmt"
 	"image"
+	"log/slog"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/appicon"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/brand"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/playback"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/render"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/studio"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -35,6 +37,26 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 	// diagnostics.export bundles the file. Nil (headless/tests) keeps
 	// the honest resolution-based states.
 	svc.setRuntimeLog(lg)
+
+	// Run 46691002667 comprehensive runtime logging: the studio
+	// mirrors its consequential lifecycle events into the SAME live
+	// log (backend story), and contained playback-sink panics are
+	// reported instead of swallowed. nil-safe: headless shells keep
+	// the previous behavior (containment only).
+	if lg != nil {
+		st.SetRuntimeLog(lg)
+		if logger := lg.Logger(); logger != nil {
+			playback.PanicHook = func(op string, r any) {
+				func() {
+					defer func() { _ = recover() }()
+					logger.Error("contained panic in playback delivery",
+						slog.String("component", "playback"),
+						slog.String("operation", op),
+						slog.String("panic", fmt.Sprintf("%v", r)))
+				}()
+			}
+		}
+	}
 
 	app := application.New(application.Options{
 		Name:        brand.ProductName,

@@ -300,7 +300,13 @@ Keyboard: **Space** play/pause, **←/→** seek, **F11** fullscreen toggle,
    successful import is always visible without a reload).
 2. The analyzer starts automatically; the transport shows the analysis
    state and the Song DNA line reports **measured** features (brightness,
-   warmth, punch, drive, loudness) plus the suggested mode.
+   warmth, punch, drive, loudness) plus the suggested mode. When the
+   DNA is ready, the Song DNA pane offers **Create music video** (run
+   46691002667): one click opens the native save dialog and renders
+   the MP4 with the DNA-derived look — live progress lands in the
+   Export tab. If the FFmpeg/FFprobe engines are not installed yet,
+   the same click routes you to the one-click Downloads install
+   first (the Export pane shows the same honest engine guidance).
 3. Press **Play**. The central preview renders the actual renderer output
    synchronized to the audio clock (position derives from samples handed to
    the device minus the buffered remainder — never a free-running timer).
@@ -337,9 +343,14 @@ Keyboard: **Space** play/pause, **←/→** seek, **F11** fullscreen toggle,
   UTC timestamps and severity (`app.log`, 5 MiB rotation, one retained
   generation `app.log.1`). Startup records version/commit/build
   date/builder, Go version, OS/arch, PID, data mode and log path;
-  subsystem initialization, renderer/audio/FFmpeg decisions, export
-  start/result/failure, fullscreen requested-vs-observed transitions
-  and recoverable panic stacks are recorded. No audio content,
+  subsystem initialization, renderer/audio/FFmpeg decisions, command
+  outcomes by severity (invalid input WARN, refused ERROR,
+  consequential successes INFO), studio import/analysis/export
+  lifecycle events, terminal play outcomes, contained panics with
+  stacks, frontend uncaught exceptions/rejections/console output and
+  pane-visible API failures (through `/api/uilog`) are recorded —
+  one log carries the whole backend+frontend story (run 46691002667).
+  The Diagnostics log tail highlights severities per line. No audio content,
   credentials or environment dumps are ever logged. A broken log file
   never aborts the launch: a stderr fallback is used and surfaced.
 - **Overrides** (explicit configuration, never silent fallbacks):

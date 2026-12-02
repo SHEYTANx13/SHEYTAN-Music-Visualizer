@@ -56,6 +56,13 @@ function renderWorlds(doc) {
     if (content) content.hidden = false;
     const plan = doc.plan || {};
 
+    /* Run 46691002667 task 3: a ready world plan leads straight into
+     * the render workflow (same one-click entry as the DNA pane). */
+    const create = document.querySelector("#cmd-worlds-create-video");
+    if (create && create.closest(".create-video-row")) {
+        create.closest(".create-video-row").hidden = false;
+    }
+
     renderKV($("worlds-identity"), [
         ["Descriptor", String(plan.descriptor || "—")],
         ["Duration", plan.duration ? formatDuration(Number(plan.duration)) : "—"],

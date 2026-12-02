@@ -73,7 +73,7 @@ export async function refreshLogTail() {
     }
     try {
         const d = await fetchJSON("/api/diagnostics/log-tail");
-        setText($("logtail-view"), d.lines || "");
+        renderLogTail(d.lines || "");
         if (chip) {
             chip.textContent = d.state || "unknown";
             chip.dataset.state = d.state === "live" ? "ok" : "error";
@@ -88,6 +88,24 @@ export async function refreshLogTail() {
             chip.dataset.state = "error";
         }
         setText($("logtail-view"), `Log tail failed: ${err.message}`);
+    }
+}
+
+/* renderLogTail paints the bounded tail with per-line severity
+ * classes (run 46691002667 task 1: the log must be READABLE — a
+ * wall of identical text hides the one ERROR that matters). Every
+ * line lands as textContent: log content can never inject markup. */
+function renderLogTail(text) {
+    const view = $("logtail-view");
+    if (!view) return;
+    view.textContent = "";
+    for (const line of String(text).split("\n")) {
+        const row = document.createElement("div");
+        row.className = "logline";
+        if (/level=ERROR/.test(line)) row.classList.add("logline-error");
+        else if (/level=WARN/.test(line)) row.classList.add("logline-warn");
+        row.textContent = line;
+        view.appendChild(row);
     }
 }
 

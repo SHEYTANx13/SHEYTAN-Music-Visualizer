@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ import (
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/dsp"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/export"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/jobs"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/mvplan"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/playback"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/project"
@@ -155,6 +157,15 @@ type Studio struct {
 	preparingPlay bool
 
 	subscriber func(Event)
+
+	// runtimeLog is the live application log attached by the shell
+	// (run 46691002667 comprehensive runtime logging): every
+	// consequential studio event (import/analysis/export lifecycle,
+	// play outcomes, failures) is mirrored into it from the single
+	// emit() choke point, so the log file carries the BACKEND story
+	// and not just the startup banner. Atomic pointer: emit() runs on
+	// worker goroutines and must never take s.mu (callers may hold it).
+	runtimeLog atomic.Pointer[logging.Log]
 }
 
 // New creates the studio: cache dirs, decoders, device output.
@@ -259,12 +270,93 @@ func (s *Studio) Subscribe(fn func(Event)) {
 }
 
 func (s *Studio) emit(ev Event) {
+	s.logEvent(ev)
 	s.mu.RLock()
 	fn := s.subscriber
 	s.mu.RUnlock()
 	if fn != nil {
 		fn(ev)
 	}
+}
+
+// SetRuntimeLog attaches the live application log (run 46691002667
+// comprehensive runtime logging). nil detaches (headless/tests).
+func (s *Studio) SetRuntimeLog(l *logging.Log) {
+	s.runtimeLog.Store(l)
+}
+
+// logEvent mirrors one consequential studio event into the runtime
+// log with a severity category. Progress-class events are skipped:
+// they arrive at high frequency and carry no new failure
+// information (the facade and panes stream progress already).
+func (s *Studio) logEvent(ev Event) {
+	switch ev.Kind {
+	case EventImportProgress, EventAnalysisProgress, EventExportProgress, EventPlaybackChanged:
+		return
+	}
+	level := slog.LevelInfo
+	switch ev.Kind {
+	case EventImportFailed, EventAnalysisFailed, EventExportFailed, EventProjectFailed:
+		level = slog.LevelError
+	}
+	s.logRuntime(level, eventOp(ev.Kind), ev.Message)
+}
+
+// eventOp names the studio operation behind one event kind for the
+// log record's operation attribute.
+func eventOp(k EventKind) string {
+	switch k {
+	case EventImportStarted:
+		return "import.started"
+	case EventImportProgress:
+		return "import.progress"
+	case EventImportDone:
+		return "import.done"
+	case EventImportFailed:
+		return "import.failed"
+	case EventAnalysisStarted:
+		return "analysis.started"
+	case EventAnalysisProgress:
+		return "analysis.progress"
+	case EventAnalysisDone:
+		return "analysis.done"
+	case EventAnalysisFailed:
+		return "analysis.failed"
+	case EventPlaybackChanged:
+		return "playback.changed"
+	case EventExportProgress:
+		return "export.progress"
+	case EventExportDone:
+		return "export.done"
+	case EventExportFailed:
+		return "export.failed"
+	case EventProjectSaved:
+		return "project.saved"
+	case EventProjectLoaded:
+		return "project.loaded"
+	case EventProjectFailed:
+		return "project.failed"
+	}
+	return fmt.Sprintf("event.%d", int(k))
+}
+
+// logRuntime writes one bounded, categorized record into the live
+// application log when one is attached. It never panics and never
+// takes the studio mutex: a logging failure must not break the
+// studio operation that produced the record.
+func (s *Studio) logRuntime(level slog.Level, op, msg string) {
+	lg := s.runtimeLog.Load()
+	if lg == nil {
+		return
+	}
+	logger := lg.Logger()
+	if logger == nil {
+		return
+	}
+	defer func() { _ = recover() }()
+	logger.Log(context.Background(), level, msg,
+		slog.String("component", "studio"),
+		slog.String("operation", op))
 }
 
 func defaultConfig() visualizer.Config {

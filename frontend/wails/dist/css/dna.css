@@ -93,6 +93,20 @@
     font-size: 14px;
 }
 
+/* Run 46691002667 task 3: the DNA->video workflow action row. */
+.create-video-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+}
+
+.create-video-row .note { flex: 1 1 240px; }
+
+/* The hidden attribute must always win over the flex display. */
+.create-video-row[hidden] { display: none; }
+
 .dna-applied {
     margin-top: 10px;
     color: var(--c-text-secondary, #c9c4bd);

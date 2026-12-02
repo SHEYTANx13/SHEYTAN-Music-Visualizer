@@ -58,6 +58,9 @@ function renderSongDNA(doc) {
         grid.appendChild(featureCard(label, value));
     }
 
+    const create = $("dna-create");
+    if (create) create.hidden = !dna;
+
     if (dna) {
         renderKV($("dna-defaults"), [
             ["Default mode", String(dna.defaultMode)],

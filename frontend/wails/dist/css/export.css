@@ -2,6 +2,23 @@
    (repair/run-46033044814). Choices are validated by the Go facade before
    any dialog opens; progress comes from the export job, never synthesized. */
 
+/* Run 46691002667 task 3: honest engine guidance in the Export
+ * pane — visible exactly when the render engines cannot render. */
+.export-engine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--c-secondary-antiqueGold);
+    border-radius: var(--radius-md);
+    color: var(--c-secondary-antiqueGold);
+    background: var(--c-surface-volcanic);
+}
+
+.export-engine[hidden] { display: none; }
+
 .export-form {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

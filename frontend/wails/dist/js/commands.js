@@ -125,8 +125,38 @@ export function wireButtons() {
     }
     const probe = $("network-probe");
     if (probe) probe.addEventListener("click", () => probeNetwork());
-    const retry = $("error-retry");
-    if (retry) retry.addEventListener("click", () => retryLoadAll());
+    /* Run 46691002667 task 2: the Retry button is gone. The banner
+     * carries a dismiss control; the bounded recovery loop retries
+     * automatically without navigating the user anywhere. */
+    const dismiss = $("error-dismiss");
+    if (dismiss) {
+        dismiss.addEventListener("click", () => {
+            const banner = $("error-banner");
+            if (banner) banner.hidden = true;
+        });
+    }
+    const dnaCreate = $("cmd-dna-create-video");
+    if (dnaCreate) {
+        dnaCreate.addEventListener("click", async () => {
+            const mod = await import("./exportpane.js");
+            return mod.createMusicVideoFromDNA(dnaCreate);
+        });
+    }
+    const worldsCreate = $("cmd-worlds-create-video");
+    if (worldsCreate) {
+        worldsCreate.addEventListener("click", async () => {
+            const mod = await import("./exportpane.js");
+            return mod.createMusicVideoFromDNA(worldsCreate);
+        });
+    }
+    const engineGoto = $("cmd-export-engine-goto");
+    if (engineGoto) {
+        engineGoto.addEventListener("click", async () => {
+            const mod = await import("./tabs.js");
+            mod.activateTab("downloads");
+            setStatus("install the FFmpeg/FFprobe engines below — exports need them to render video");
+        });
+    }
 }
 
 /* The intensity radio row is rendered by loaders.js; the change handler
@@ -140,11 +170,4 @@ export function wireIntensityOptions() {
 async function probeNetwork() {
     const mod = await import("./system.js");
     return mod.probeNetwork();
-}
-
-/* loadAll lives in boot.js; the retry button re-runs the full refresh
- * through the same lazy import (single source of truth for boot). */
-async function retryLoadAll() {
-    const mod = await import("./boot.js");
-    return mod.loadAll();
 }

@@ -25,6 +25,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"time"
 
@@ -83,8 +84,41 @@ func (s *Studio) deliverPlayEvent(ev playback.PlayEvent) {
 	if sink == nil {
 		return
 	}
-	defer func() { _ = recover() }()
+	// Run 46691002667 comprehensive logging: a contained sink panic
+	// and every terminal play outcome land in the runtime log —
+	// containment is never silent anymore.
+	defer func() {
+		if r := recover(); r != nil {
+			s.logRuntime(slog.LevelError, "play.sink.panic",
+				fmt.Sprintf("play-event sink panicked and was contained: %v", r))
+		}
+	}()
+	switch ev.Kind {
+	case playback.EvFailed:
+		msg := "playback failed"
+		if ev.Err != nil {
+			msg = fmt.Sprintf("playback failed: %v", ev.Err)
+		}
+		if ev.Detail != "" {
+			msg += " (" + ev.Detail + ")"
+		}
+		s.logRuntime(slog.LevelError, "play.failed", msg)
+	case playback.EvSupersededPlay:
+		s.logRuntime(slog.LevelWarn, "play.superseded",
+			"play request superseded by a concurrent import"+detailSuffix(ev.Detail))
+	case playback.EvDeviceSelected:
+		s.logRuntime(slog.LevelInfo, "play.device",
+			"audio device selected"+detailSuffix(ev.Detail))
+	}
 	sink(ev)
+}
+
+// detailSuffix appends a bounded detail clause when present.
+func detailSuffix(detail string) string {
+	if detail == "" {
+		return ""
+	}
+	return " (" + detail + ")"
 }
 
 // stopPlayEventLoop stops the dispatcher with a bounded wait.

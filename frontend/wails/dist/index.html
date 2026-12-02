@@ -45,9 +45,14 @@
              states for unavailable destinations). -->
     </nav>
 
+    <!-- Run 46691002667 task 2: the persistent Retry button is
+         REMOVED. The banner stays an honest, passive alert (the
+         bounded recovery loop in boot.js already retries in the
+         background and the active tab is preserved); the user can
+         dismiss the notice without being redirected anywhere. -->
     <div id="error-banner" class="error-banner" hidden role="alert">
         <span id="error-banner-text"></span>
-        <button type="button" id="error-retry">Retry</button>
+        <button type="button" id="error-dismiss" class="error-banner-dismiss" aria-label="Dismiss notice">&times;</button>
     </div>
 
     <main id="workspace" class="workspace workspace-root">
@@ -151,6 +156,10 @@
                     <p class="note" id="worlds-elements-note"></p>
                 </div>
                 <p class="note" id="worlds-note"></p>
+                <div class="create-video-row">
+                    <button type="button" id="cmd-worlds-create-video" class="btn btn-primary">Render this world to video</button>
+                    <span class="note">Renders the per-track world plan to a real, validated MP4.</span>
+                </div>
             </div>
         </section>
 
@@ -240,11 +249,24 @@
             </div>
             <p class="dna-descriptor" id="dna-descriptor"></p>
             <p class="dna-applied" id="dna-applied"></p>
+            <!-- Run 46691002667 task 3: a ready DNA leads directly
+                 into the music-video creation workflow. -->
+            <div class="create-video-row" id="dna-create" hidden>
+                <button type="button" id="cmd-dna-create-video" class="btn btn-primary">Create music video</button>
+                <span class="note">Renders this track&rsquo;s MP4 with the DNA-derived look &mdash; the native save dialog opens, then live progress lands in the Export tab.</span>
+            </div>
         </section>
 
         <section id="pane-export" class="pane" data-dest="export" hidden>
             <h2>Export</h2>
             <p class="pane-desc" id="export-desc"></p>
+            <!-- Run 46691002667 task 3: honest engine guidance — the
+                 #1 real-world reason a ready DNA produced no video was
+                 a missing FFmpeg/FFprobe pair on the machine. -->
+            <div class="export-engine" id="export-engine" hidden>
+                <span id="export-engine-text"></span>
+                <button type="button" id="cmd-export-engine-goto" class="btn">Open Downloads&hellip;</button>
+            </div>
             <div class="export-form">
                 <div class="export-field">
                     <label for="export-width">Resolution</label>

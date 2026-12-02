@@ -115,6 +115,17 @@ export function renderTabs() {
         if (empty) empty.textContent = String(dest.emptyState || "Not available in this build.");
     }
     // Keep the visible pane consistent with the (re)rendered strip.
+    // Run 46691002667 task 2: the re-render WIPES the strip, so a
+    // fresh query finds no active tab — the previous code then fell
+    // through to the FIRST destination and yanked the user out of
+    // their current workflow. The tracked state.activeDest wins;
+    // the strip query is only the legacy fallback.
+    const remembered = state.activeDest
+        && state.destinations.find((d) => String(d.id) === String(state.activeDest) && d.available);
+    if (remembered) {
+        activateTab(String(remembered.id), { keepActive: true });
+        return;
+    }
     const active = strip.querySelector(".tab.active");
     if (active) {
         activateTab(active.dataset.dest, { keepActive: true });
@@ -138,6 +149,7 @@ export function activateTab(destID, options) {
             return activateTab(String(fallback.id), options);
         }
     }
+    state.activeDest = destID;
     hideTip();
     for (const btn of strip.querySelectorAll(".tab")) {
         btn.classList.toggle("active", btn.dataset.dest === destID);

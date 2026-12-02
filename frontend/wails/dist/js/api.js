@@ -42,8 +42,22 @@ export async function postCommand(id, args) {
     });
 }
 
+/* Run 46691002667 (comprehensive runtime logging): pane-visible
+ * API failures are captured into the SAME runtime-log pipeline as
+ * console/uncaught errors instead of living only in the status
+ * strip. uilog.js registers the reporter at install time (a setter
+ * here avoids the circular module import). */
+let uiErrorReporter = null;
+
+export function setUIErrorReporter(fn) {
+    uiErrorReporter = typeof fn === "function" ? fn : null;
+}
+
 export function showAPIError(message) {
     apiHealthy = false;
+    if (uiErrorReporter) {
+        try { uiErrorReporter(message); } catch { /* never recurse */ }
+    }
     const banner = $("error-banner");
     const state = $("api-state");
     setText($("error-banner-text"), `Backend API unreachable: ${message}`);

@@ -13,7 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -573,8 +573,10 @@ func (s *SheytanService) InstallMediaTools() error {
 		defer func() {
 			if r := recover(); r != nil {
 				// The manager cleans up its own state on panic; a
-				// background panic must never take the shell down.
-				log.Printf("wails shell: mediatools install panicked: %v", r)
+				// background panic must never take the shell down — and
+				// it is REPORTED into the live log, not stderr (run
+				// 46691002667 comprehensive logging).
+				s.logPanic("mediatools.install", r)
 			}
 		}()
 		_ = m.Install(context.Background())
@@ -671,7 +673,74 @@ func reject(cmd presentation.CommandID, err error) error {
 // subset with JSON args. Unknown IDs and unsupported IDs return typed
 // errors; supported commands validate their arguments before touching
 // the studio.
+// Run 46691002667 comprehensive runtime logging: every command
+// OUTCOME lands in the live application log — failures categorized
+// by severity (invalid/unknown input = WARN, refused operation =
+// ERROR) and the consequential mutating commands at INFO when they
+// succeed. The previously app.log-invisible visible errors now have
+// a timestamped record with the command id and reason.
 func (s *SheytanService) RunCommand(id string, argsJSON string) error {
+	err := s.runCommandDispatch(id, argsJSON)
+	s.logCommandOutcome(id, err)
+	return err
+}
+
+// commandsLoggedAtINFO are the mutating/consequential commands whose
+// successful execution is part of the product's runtime story.
+var commandsLoggedAtINFO = map[presentation.CommandID]bool{
+	presentation.CmdImportAudio:          true,
+	presentation.CmdExportStart:          true,
+	presentation.CmdExportPreview:        true,
+	presentation.CmdExportCancel:         true,
+	presentation.CmdExportSubtitle:       true,
+	presentation.CmdExportSubtitleClear:  true,
+	presentation.CmdDiagnosticsExport:    true,
+	presentation.CmdAssetImport:          true,
+	presentation.CmdAssetDelete:          true,
+	presentation.CmdAssetBackgroundSet:   true,
+	presentation.CmdAssetBackgroundClear: true,
+}
+
+// logCommandOutcome records one command outcome (never panics).
+func (s *SheytanService) logCommandOutcome(id string, err error) {
+	lg := s.runtimeLog()
+	if lg == nil {
+		return
+	}
+	logger := lg.Logger()
+	if logger == nil {
+		return
+	}
+	defer func() { _ = recover() }()
+	cmd := presentation.CommandID(strings.TrimSpace(id))
+	if err == nil {
+		if commandsLoggedAtINFO[cmd] {
+			logger.Info("command ok",
+				slog.String("component", "facade"),
+				slog.String("operation", "command"),
+				slog.String("command", string(cmd)))
+		}
+		return
+	}
+	level := slog.LevelError
+	op := "command.rejected"
+	var fe *FacadeError
+	if errors.As(err, &fe) {
+		switch fe.Kind {
+		case KindInvalidArgs, KindUnknownCommand, KindUnsupportedCommand:
+			level = slog.LevelWarn
+			op = "command.invalid"
+		}
+	}
+	logger.Log(context.Background(), level, "command failed",
+		slog.String("component", "facade"),
+		slog.String("operation", op),
+		slog.String("command", string(cmd)),
+		slog.String("reason", err.Error()))
+}
+
+// runCommandDispatch is the pre-logging RunCommand body.
+func (s *SheytanService) runCommandDispatch(id string, argsJSON string) error {
 	cmd := presentation.CommandID(strings.TrimSpace(id))
 	if err := presentation.ValidateCommand(cmd); err != nil {
 		return &FacadeError{Command: cmd, Kind: KindUnknownCommand, Reason: err.Error()}
@@ -1037,6 +1106,19 @@ func NewAssetHandler(svc *SheytanService) http.Handler {
 	})
 
 	api.HandleFunc("POST /api/command", func(w http.ResponseWriter, r *http.Request) {
+		// Run 46691002667: a panic inside command dispatch must never
+		// vanish into net/http's per-connection recovery — it is logged
+		// with a stack and answered as a typed 500 so the web layer sees
+		// an honest failure and the log carries the evidence.
+		defer func() {
+			if p := recover(); p != nil {
+				svc.logPanic("api/command", p)
+				writeJSON(w, http.StatusInternalServerError, apiError{
+					Error: "internal error while executing the command",
+					Kind:  KindRejected,
+				})
+			}
+		}()
 		var req commandRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest,

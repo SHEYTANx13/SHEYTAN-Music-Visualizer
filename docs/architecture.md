@@ -114,9 +114,16 @@ real-time preview canvas is owned by the native render stack.
   live log tail (`/api/diagnostics/log-tail`) are user-triggered
   runtime surfaces; the UI runtime-error intake (`POST /api/uilog`,
   service_uilog.go — run 46550921922 task 2) writes frontend uncaught
-  exceptions, unhandled rejections and console error/warning records
-  through the SAME live application log with severity/component/
-  timestamp line identity, bounded and deduped on both sides; the Studio pane's music video canvas (run
+  exceptions, unhandled rejections, console error/warning records AND
+  pane-visible API failures (run 46691002667) through the SAME live
+  application log with severity/component/timestamp line identity,
+  bounded and deduped on both sides; the backend side of the same
+  contract (run 46691002667) logs every command outcome by severity
+  (`logCommandOutcome`), mirrors the studio's consequential lifecycle
+  events from the `emit()` choke point, records terminal play
+  outcomes and captures contained panics with stacks (`logPanic`,
+  `play.sink.panic`, `playback.PanicHook`) — one log carries the
+  whole story; the Studio pane's music video canvas (run
   46255704023, js/canvas.js) draws the REAL measured evidence — the
   three DSP band energies, the world-plan chapter timeline, the
   measured beat grid and the live transport playhead — and never
