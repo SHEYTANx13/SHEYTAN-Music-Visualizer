@@ -104,6 +104,13 @@ func runShell() error {
 		// recorded in it; startup proceeds with the visible fallback.
 		fmt.Fprintf(os.Stderr, "%s: runtime log fallback: %v\n", brand.ProductName, logErr)
 	}
+	// Run-46792408706 comprehensive logging: from here on the process
+	// default slog logger AND the standard library log package route
+	// through the SAME canonical app.log (slog.SetDefault bridges
+	// log.Printf automatically), so std-logger diagnostics anywhere in
+	// the process land in the live runtime log. Nil-safe (stderr
+	// fallback): SetAsDefault is a no-op then.
+	lg.SetAsDefault()
 	st, err := studio.New()
 	if err != nil {
 		return fmt.Errorf("create studio: %w", err)

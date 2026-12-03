@@ -52,6 +52,13 @@ import (
 // Lane identifies a bounded scheduling lane.
 type Lane string
 
+// PanicHook receives one report per contained OnDone-completion panic
+// (run-46792408706 comprehensive logging: containment must never be
+// silent). The shell installs it at startup (internal/transport/wails
+// app.go BuildApp); nil keeps pure containment. Swapped only before the
+// scheduler exists (startup), like playback.PanicHook.
+var PanicHook func(op string, r any)
+
 const (
 	LaneInteractiveIO     Lane = "interactive_io"
 	LaneAudioAnalysis     Lane = "audio_analysis"
@@ -1204,7 +1211,19 @@ func (s *Scheduler) jobDoneLocked(ls *laneState, j *Job) {
 	j.mu.RUnlock()
 	if onDone != nil {
 		go func() {
-			defer func() { _ = recover() }()
+			// Run-46792408706 comprehensive logging: the containment
+			// stays (the job's terminal state is journaled and
+			// metricized BEFORE the callback runs, so a panicking
+			// callback can never lose the job outcome), but it is no
+			// longer SILENT — the shell-installed PanicHook reports
+			// every contained OnDone panic into the canonical runtime
+			// log with the lane context. Nil hook keeps pure
+			// containment (headless/tests).
+			defer func() {
+				if r := recover(); r != nil && PanicHook != nil {
+					PanicHook("jobs.on-done:"+string(j.Lane), r)
+				}
+			}()
 			onDone(j)
 		}()
 	}

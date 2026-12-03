@@ -23,10 +23,15 @@ package wails
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/export"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/presentation"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/procattr"
 )
 
 // export facade bounds mirror export.NewJob's authority; validating
@@ -314,4 +319,77 @@ func exportDefaultName(trackName string) string {
 	}
 	clean += ".mp4"
 	return clean
+}
+
+// runExportOpenFolder reveals the DIRECTORY of the last finished export
+// result in the OS file manager (run-46792408706 unified workflow,
+// mission §9F "Open-folder functionality"). Security contract:
+//   - the path comes from the GO-OWNED export job result — never from
+//     the web layer (the command carries no arguments at all);
+//   - only the DIRECTORY of a finished, validated export is revealed,
+//     and only through the platform file-manager opener;
+//   - no shell is involved (direct argv exec, no shell interpolation);
+//     the hidden-child-process policy (internal/procattr) applies so a
+//     console never flashes on Windows.
+func (s *SheytanService) runExportOpenFolder(cmd presentation.CommandID) error {
+	var outPath string
+	if job := s.studio.ExportJob(); job != nil {
+		if res := job.Result(); res != nil {
+			outPath = res.OutputPath
+		}
+	}
+	if strings.TrimSpace(outPath) == "" {
+		return &FacadeError{Command: cmd, Kind: KindRejected,
+			Reason: "no finished music video yet — export one first, then its folder can be opened"}
+	}
+	dir := exportDirOf(outPath)
+	if dir == "" {
+		return &FacadeError{Command: cmd, Kind: KindRejected,
+			Reason: "the finished export's folder could not be resolved"}
+	}
+	if err := revealInFileManager(dir); err != nil {
+		return &FacadeError{Command: cmd, Kind: KindRejected,
+			Reason: fmt.Sprintf("could not open the folder: %v", err)}
+	}
+	return nil
+}
+
+// exportDirOf resolves the directory of an export output path (bounded:
+// only existing directories pass).
+func exportDirOf(outPath string) string {
+	dir := filepath.Dir(outPath)
+	if dir == "" || dir == "." || dir == string(filepath.Separator) {
+		return ""
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return ""
+	}
+	return dir
+}
+
+// revealInFileManager opens one directory in the platform file manager.
+// The argv is fixed per platform; the directory is the only argument.
+func revealInFileManager(dir string) error {
+	switch runtime.GOOS {
+	case "windows":
+		// explorer with the directory; a comma is explorer's selection
+		// separator — reject paths containing one outright.
+		if strings.Contains(dir, ",") {
+			return fmt.Errorf("path not openable by the file manager")
+		}
+		cmd := exec.Command("explorer", dir)
+		procattr.Configure(cmd)
+		return cmd.Start()
+	case "darwin":
+		cmd := exec.Command("open", dir)
+		procattr.Configure(cmd)
+		return cmd.Start()
+	default:
+		// The freedesktop opener; on a headless host it fails and the
+		// facade reports the typed refusal (never a silent no-op).
+		cmd := exec.Command("xdg-open", dir)
+		procattr.Configure(cmd)
+		return cmd.Start()
+	}
 }

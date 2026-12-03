@@ -2,6 +2,7 @@ package logging
 
 import (
 	"bytes"
+	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -316,5 +317,38 @@ func TestASCIIContractEnforced(t *testing.T) {
 	}
 	if !bytes.Contains(raw, []byte("== decorative ==")) {
 		t.Fatalf("separator clamp not applied:\n%s", raw)
+	}
+}
+
+// TestSetAsDefaultBridgesStandardLog (run-46792408706 comprehensive
+// logging): after SetAsDefault, BOTH the default slog logger AND the
+// standard library log package write through the canonical app.log —
+// std-logger output must no longer vanish into unsaved stderr.
+func TestSetAsDefaultBridgesStandardLog(t *testing.T) {
+	dir := t.TempDir()
+	l, err := Open(dir, Options{})
+	if err != nil {
+		t.Fatalf("Open returned error: %v", err)
+	}
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	l.SetAsDefault()
+	// One record through the default slog logger, one through the
+	// STANDARD log package (the bridge under test).
+	slog.Warn("slog default warning probe", "component", "test")
+	log.Printf("std logger bridge probe %d", 42)
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close returned error: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatalf("log file not readable: %v", err)
+	}
+	line := string(raw)
+	if !strings.Contains(line, "msg=\"slog default warning probe\"") || !strings.Contains(line, "level=WARN") {
+		t.Fatalf("default slog record missing from app.log: %q", line)
+	}
+	if !strings.Contains(line, "std logger bridge probe 42") {
+		t.Fatalf("standard log package output missing from app.log (bridge broken): %q", line)
 	}
 }

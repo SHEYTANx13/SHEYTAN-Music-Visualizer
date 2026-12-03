@@ -53,8 +53,22 @@ const MaxDownloadBytes = 512 << 20 // 512 MiB
 
 // allowedDownloadHosts is the hard allowlist for redirects: the pinned
 // GitHub release assets redirect to GitHub's CDN.
+//
+// Run-46792408706 repair (the user-reported defect): GitHub release
+// downloads now serve the asset from release-assets.githubusercontent.com
+// (a 302 hop away from github.com). The policy here previously missed
+// that exact host, so every legitimate pinned-pack download died with
+// "mediatools: download: refusing redirect to unapproved host
+// release-assets.githubusercontent.com" while the HTTP layer had done
+// nothing wrong. The list must stay EXACT-HOST and in parity with the
+// application's download-origin policy (internal/ghreq policy.go
+// AllowedHosts, download-origin section 6.5): HTTPS only, no wildcard
+// hosts, no credential forwarding, bounded redirect count (enforced in
+// checkRedirect below). Regression fixtures live in manager_test.go
+// (TestCheckRedirectAllowsGitHubReleaseAssetHost and friends).
 var allowedDownloadHosts = map[string]bool{
 	"github.com": true, "objects.githubusercontent.com": true, "codeload.github.com": true,
+	"release-assets.githubusercontent.com": true,
 }
 
 // Snapshot is an immutable progress/state report for the UI.

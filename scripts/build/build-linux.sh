@@ -160,6 +160,29 @@ CI_TOOL_CONTEXT="gate:go-mod-tidy" ci_capture "$JOB" go-mod-tidy-verify go mod t
 CI_TOOL_CONTEXT="gate:go-mod-verify" ci_capture "$JOB" go-mod-verify go mod verify ||
   fail_gate go-mod-verify
 
+# Run-46792408706 final-gate repair fixtures (static, offline, both
+# modes): the verdict authority, the publication-name contract and the
+# needs-expression shape are enforced by the SAME deterministic
+# fixtures hosted CI relies on. A red fixture here must redden the
+# lane before any product is built — never a decorative check.
+CI_TOOL_CONTEXT="gate:verdict-matrix-fixtures" ci_capture "$JOB" verdict-matrix-fixtures bash scripts/ci/tests/test-final-verdict-matrix.sh ||
+  fail_gate verdict-matrix-fixtures
+
+CI_TOOL_CONTEXT="gate:publish-artifact-fixtures" ci_capture "$JOB" publish-artifact-fixtures bash scripts/ci/tests/test-publish-artifact-names.sh ||
+  fail_gate publish-artifact-fixtures
+
+CI_TOOL_CONTEXT="gate:verdict-expression-fixtures" ci_capture "$JOB" verdict-expression-fixtures bash scripts/ci/tests/test-verdict-expression.sh ||
+  fail_gate verdict-expression-fixtures
+
+# Run-46792408706 debugger toolkits (mission §5/§6): both directories
+# are FUNCTIONAL tooling whose correct operation is proven by their
+# own self-tests (negative controls included). Required, offline.
+CI_TOOL_CONTEXT="gate:go-debugger-selftest" ci_capture "$JOB" go-debugger-selftest bash Go-Debugger/selftest.sh ||
+  fail_gate go-debugger-selftest
+
+CI_TOOL_CONTEXT="gate:wails-debugger-selftest" ci_capture "$JOB" wails-debugger-selftest bash Wails-Debugger/selftest.sh ||
+  fail_gate wails-debugger-selftest
+
 if [ "$MODE" = "preflight" ]; then
   note ""
   note "Preflight mode requested: tests, vet, builds and runtime checks belong to the platform build jobs."

@@ -196,6 +196,38 @@ export function wireExportControls() {
     if (cancel) cancel.addEventListener("click", () => runCommand("export.cancel"));
 }
 
+/* startExportFromWorkspace is the Home-workspace export entry
+ * (run-46792408706 mission §9E): the SAME canonical argument builder
+ * and the SAME real export pipeline — the quick format controls on
+ * the Home page write the canonical Export-form selects first, so
+ * there is exactly one source of export truth. Engine-blocked states
+ * route to the one-click Downloads install (the same guidance
+ * policy as the DNA CTA). */
+export async function startExportFromWorkspace(btn) {
+    const st = String((state.media && state.media.state) || "unknown");
+    if (ENGINE_BLOCKED_STATES.has(st) || st === "unknown") {
+        activateTab("downloads");
+        setStatus("the FFmpeg/FFprobe engines are required to render the video — start the one-click download below");
+        return;
+    }
+    // Push the workspace's quick controls into the canonical selects
+    // (idempotent — the change events already do this while typing).
+    const wfWidth = $("wf-export-width");
+    const wfFps = $("wf-export-fps");
+    const wfCodec = $("wf-export-codec");
+    if (wfWidth) $("export-width").value = String(wfWidth.value);
+    if (wfFps) $("export-fps").value = String(wfFps.value);
+    if (wfCodec) $("export-codec").value = String(wfCodec.value);
+    await startExport(buildSharedExportArgs(), btn, "export.start",
+        "export started: pick the destination in the native dialog — live progress lands on the Home workspace and in the Export tab");
+    const job = state.exportJob || {};
+    if (String(job.state) === "running") {
+        setStatus("rendering — live progress is on the Home workspace and in the Export tab");
+    } else {
+        setStatus("the save dialog closed without a destination — no video was written; the workspace stays ready");
+    }
+}
+
 /* The format + editing args shared by export.start and export.preview:
  * one builder, so a preview is EXACTLY what the full export will do. */
 function buildSharedExportArgs(extra = {}) {

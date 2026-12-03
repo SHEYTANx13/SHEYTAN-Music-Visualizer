@@ -13,12 +13,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -564,4 +567,189 @@ func TestManagerUnsupportedPlatform(t *testing.T) {
 		t.Fatal("install on unsupported platform must fail")
 	}
 	_ = fmt.Sprint()
+}
+
+// ---------------------------------------------------------------------------
+// Run-46792408706 redirect-policy regression fixtures (mission §7).
+//
+// The user-reported defect: "mediatools: download: refusing redirect to
+// unapproved host release-assets.githubusercontent.com" — a legitimate
+// GitHub release-asset hop refused by the download policy. These
+// fixtures lock the WHOLE policy surface in: exact-host allowlist with
+// the release-asset host, HTTPS-only, bounded redirect count, and the
+// end-to-end flow (an origin that 302s to the release-asset host must
+// now download, verify and install).
+// ---------------------------------------------------------------------------
+
+// redirectRequest builds a synthetic redirect-hop request for direct
+// checkRedirect policy calls.
+func redirectRequest(t *testing.T, rawURL string) (*http.Request, []*http.Request) {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := &http.Request{Method: http.MethodGet, URL: u}
+	return req, nil
+}
+
+func TestCheckRedirectAllowsGitHubReleaseAssetHost(t *testing.T) {
+	// THE reported-error regression: the exact host the user's download
+	// was refused on MUST be accepted now, with NO error.
+	req, via := redirectRequest(t, "https://release-assets.githubusercontent.com/github-production-release-asset/pack.zip")
+	if err := checkRedirect(req, via); err != nil {
+		t.Fatalf("release-assets.githubusercontent.com must be an approved redirect host; got: %v", err)
+	}
+	for _, host := range []string{
+		"https://github.com/BtbN/FFmpeg-Builds/releases/download/x/pack.zip",
+		"https://objects.githubusercontent.com/pack.zip",
+		"https://codeload.github.com/BtbN/FFmpeg-Builds/tar.gz/x",
+	} {
+		req, via := redirectRequest(t, host)
+		if err := checkRedirect(req, via); err != nil {
+			t.Fatalf("approved host %s refused: %v", host, err)
+		}
+	}
+}
+
+func TestCheckRedirectStillRejectsUnapprovedHost(t *testing.T) {
+	req, via := redirectRequest(t, "https://evil.example.com/payload.zip")
+	err := checkRedirect(req, via)
+	if err == nil {
+		t.Fatal("unapproved host must be refused")
+	}
+	// The reported error class must stay the refusal mechanism: an
+	// exact-host allowlist rejection, never a silent follow.
+	if !strings.Contains(err.Error(), "unapproved host") || strings.Contains(err.Error(), "release-assets.githubusercontent.com") {
+		t.Fatalf("unexpected refusal shape for the unapproved host: %v", err)
+	}
+}
+
+func TestCheckRedirectRejectsHTTPDowngrade(t *testing.T) {
+	req, via := redirectRequest(t, "http://release-assets.githubusercontent.com/pack.zip")
+	err := checkRedirect(req, via)
+	if err == nil || !strings.Contains(err.Error(), "non-HTTPS") {
+		t.Fatalf("HTTP downgrade must be refused with the non-HTTPS class; got: %v", err)
+	}
+}
+
+func TestCheckRedirectBoundRedirectCount(t *testing.T) {
+	u, _ := url.Parse("https://github.com/x")
+	req := &http.Request{Method: http.MethodGet, URL: u}
+	via := make([]*http.Request, 5)
+	for i := range via {
+		via[i] = req
+	}
+	err := checkRedirect(req, via)
+	if err == nil || !strings.Contains(err.Error(), "too many redirects") {
+		t.Fatalf("redirect bound must be enforced; got: %v", err)
+	}
+}
+
+// testRedirectManager builds a manager whose client follows redirects
+// through the REAL policy (checkRedirect) while every DNS name is
+// routed to the local TLS test server (test-only transport: no real
+// network egress, no real github.com dial). The caller pins the pack
+// (URL + digest of the served bytes) BEFORE construction, because the
+// manager resolves the pack from its manifest exactly once.
+func testRedirectManager(t *testing.T, handler http.Handler, pack PlatformPack, verifyErr error) (*Manager, string) {
+	t.Helper()
+	srv := httptest.NewTLSServer(handler)
+	t.Cleanup(srv.Close)
+	transport := &http.Transport{
+		// Route every hostname to the test listener (the policy check
+		// sees the REAL redirect host; only the dial is test-local).
+		DialTLSContext: func(ctx context.Context, network, _addr string) (net.Conn, error) {
+			d := net.Dialer{}
+			return tls.DialWithDialer(&d, network, srv.Listener.Addr().String(),
+				&tls.Config{InsecureSkipVerify: true}) // test-only routing
+		},
+	}
+	client := &http.Client{
+		Transport:     transport,
+		Timeout:       30 * time.Second,
+		CheckRedirect: checkRedirect,
+	}
+	manifest := func() (Manifest, error) {
+		raw, err := json.Marshal(Manifest{Schema: SchemaVersion, Updated: "test",
+			Platforms: map[string]PlatformPack{"linux/amd64": pack}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParseManifest(raw)
+	}
+	oldGOOS, oldArch := runtimeGOOS, runtimeArch
+	runtimeGOOS, runtimeArch = "linux", "amd64"
+	t.Cleanup(func() { runtimeGOOS, runtimeArch = oldGOOS, oldArch })
+	dataRoot := t.TempDir()
+	m := New(Options{
+		DataRoot: dataRoot,
+		client:   client,
+		manifest: manifest,
+		verify: func(PlatformPack, string) (VerifyResult, error) {
+			if verifyErr != nil {
+				return VerifyResult{}, verifyErr
+			}
+			return VerifyResult{Version: "ffmpeg version n-test", Encoders: []string{"aac", "libx264", "libx265"}}, nil
+		},
+	})
+	return m, dataRoot
+}
+
+func TestInstallFollowsLegitimateGitHubReleaseAssetRedirect(t *testing.T) {
+	pack := testPack()
+	pack.ArchiveFormat = "zip"
+	packBytes := fakeArchive(t, pack)
+	sum := sha256.Sum256(packBytes)
+	// Pin the URL + digest of the bytes served behind the redirect: the
+	// same pinned-pack contract the embedded manifest carries.
+	pack.SHA256 = hex.EncodeToString(sum[:])
+	pack.URL = "https://origin.test/redirect/pack.zip"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/redirect/pack.zip", func(w http.ResponseWriter, r *http.Request) {
+		// The real GitHub release flow: the origin 302s to the
+		// release-asset CDN host — the EXACT hop the user's build was
+		// refused on (the reported error's regression).
+		http.Redirect(w, r, "https://release-assets.githubusercontent.com/github-production-release-asset/pack.zip", http.StatusFound)
+	})
+	mux.HandleFunc("/github-production-release-asset/pack.zip", func(w http.ResponseWriter, r *http.Request) {
+		// Served by the fake CDN host (release-assets.githubusercontent.com
+		// routes here through the test-only dialer).
+		_, _ = w.Write(packBytes)
+	})
+	m, dataRoot := testRedirectManager(t, mux, pack, nil)
+	if err := m.Install(context.Background()); err != nil {
+		t.Fatalf("the legitimate release-asset redirect must download, verify and install; got: %v", err)
+	}
+	if s := m.Snapshot(); s.State != StateReady {
+		t.Fatalf("state = %s, want ready (detail %q, err %q)", s.State, s.Detail, s.LastError)
+	}
+	ff, fp := BinNames("linux")
+	for _, name := range []string{ff, fp} {
+		if _, err := os.Stat(filepath.Join(CurrentBin(dataRoot), name)); err != nil {
+			t.Fatalf("installed binary missing: %v", err)
+		}
+	}
+}
+
+func TestInstallRefusesUnapprovedRedirectHost(t *testing.T) {
+	pack := testPack()
+	pack.ArchiveFormat = "zip"
+	packBytes := fakeArchive(t, pack)
+	sum := sha256.Sum256(packBytes)
+	pack.SHA256 = hex.EncodeToString(sum[:])
+	pack.URL = "https://origin.test/redirect/pack.zip"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/redirect/pack.zip", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://evil.example.com/payload.zip", http.StatusFound)
+	})
+	m, _ := testRedirectManager(t, mux, pack, nil)
+	if err := m.Install(context.Background()); err == nil {
+		t.Fatal("an unapproved redirect destination must fail the install")
+	} else if !strings.Contains(err.Error(), "unapproved host") {
+		t.Fatalf("unexpected refusal: %v", err)
+	}
+	if s := m.Snapshot(); s.State != StateFailed {
+		t.Fatalf("state = %s, want failed", s.State)
+	}
 }

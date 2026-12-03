@@ -128,6 +128,7 @@ var dispatchedCommands = []presentation.CommandID{
 	presentation.CmdExportPreview,
 	presentation.CmdExportSubtitle,
 	presentation.CmdExportSubtitleClear,
+	presentation.CmdExportOpenFolder,
 	presentation.CmdDiagnosticsExport,
 	presentation.CmdAssetImport,
 	presentation.CmdAssetDelete,
@@ -836,6 +837,8 @@ func (s *SheytanService) runCommandDispatch(id string, argsJSON string) error {
 		s.subtitlePath = ""
 		s.mu.Unlock()
 		return nil
+	case presentation.CmdExportOpenFolder:
+		return s.runExportOpenFolder(cmd)
 	case presentation.CmdDiagnosticsExport:
 		return s.runDiagnosticsExport(cmd)
 	case presentation.CmdAssetImport:

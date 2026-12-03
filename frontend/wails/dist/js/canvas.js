@@ -37,14 +37,26 @@ function fmtTime(sec) {
     return `${m}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/* draw renders one canvas frame from the CURRENT evidence state. */
+/* draw renders the CURRENT evidence state into EVERY evidence canvas
+ * present (run-46792408706 unified workflow: the Studio pane canvas
+ * AND the Home workspace canvas mirror the SAME measured evidence —
+ * never a second rendering path, never a per-frame loop; both redraw
+ * only on the bounded data-change cadence). */
 export function drawMusicVideoCanvas() {
-    const canvas = $("mv-canvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    drawEvidenceCanvas("mv-canvas", "mv-canvas-state");
+    drawEvidenceCanvas("home-canvas", "home-canvas-state");
+}
 
-    const chip = $("mv-canvas-state");
+/* drawEvidenceCanvas renders one canvas frame from the CURRENT
+ * evidence state. Returns false when the canvas is absent (pane
+ * hidden or not mounted). */
+function drawEvidenceCanvas(canvasId, chipId) {
+    const canvas = $(canvasId);
+    if (!canvas) return false;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return false;
+
+    const chip = $(chipId);
     const measuredReady = !!(state.dna && state.dna.state === "ready");
     const planReady = !!(state.worlds && state.worlds.state === "ready");
     if (chip) {
@@ -211,4 +223,5 @@ export function drawMusicVideoCanvas() {
     ctx.fillStyle = text2;
     ctx.fillText("evidence canvas — the frames themselves render in the Go core", W - 14, footY);
     ctx.textAlign = "left";
+    return true;
 }

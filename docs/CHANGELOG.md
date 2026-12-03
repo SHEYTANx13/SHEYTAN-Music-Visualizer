@@ -1,5 +1,71 @@
 # Changelog
 
+## Run 46792408706 repair run — final CI gate fixed (publication artifact-name contract + publisher bootstrap), runtime logging completed (std log, Wails, jobs panics, early frontend capture), Go-Debugger/ + Wails-Debugger/ toolkits, FFmpeg release-asset redirect repaired, error-banner dismissal made real, unified Home production workspace (2026-12-02)
+
+- **Final CI gate (mission §3)**: run 46792408706 ended RED although every
+  product lane, the collector AND final-verdict were GREEN — publish-products
+  downloaded the Windows candidate by a symbolic name (`windows-candidate-attempt1`)
+  that the direct-delivery (`archive: false`) upload contract never creates
+  (artifacts carry the file's BASENAME — the collector's own documented
+  contract; the user's own product came from the basename artifact), and the
+  publisher's outcome step teed into a never-bootstrapped `ci-logs/` (which
+  fails EVERY run, green or red). Fixed: downloads use the real artifact
+  names; the publisher bootstraps ci-logs; the outcome also lands in the run
+  summary. The verdict evaluation moved into `scripts/ci/final-verdict.sh`
+  (single authority) with a deterministic 32-check matrix fixture
+  (`test-final-verdict-matrix.sh`: all-success PASS; failed / cancelled /
+  abandoned / skipped / unknown / missing / empty FAIL; explicit no-optional-
+  gates policy), a publication-name fixture with negative control
+  (`test-publish-artifact-names.sh`), and the verdict-expression fixture
+  extended to the delegated shape. No gate weakened, removed or bypassed; the
+  three fixtures are REQUIRED gates in the build-linux lane.
+- **Runtime logging completed (mission §4)**: `slog.SetDefault` bridges the
+  STANDARD `log` package into app.log (proven by test); Wails' own
+  diagnostics route into app.log with `component=WAILS` (v3.1.0
+  `Options.Logger` previously discarded EVERYTHING); the last silent panic
+  site (the jobs scheduler's OnDone trampoline) is reported through a
+  `jobs.PanicHook` (scheduler keeps the job outcome); the frontend gained a
+  zero-import EARLY capture (`js/earlylog.js`) for startup/module-init
+  failures and failed resource loads (capture phase), handing over cleanly
+  to the full uilog capture. The mandatory proof is automated:
+  `TestComprehensiveRuntimeLoggingContract` generates Go warn/error, a Wails
+  diagnostic, frontend console.warn/error, an uncaught exception, an
+  unhandled rejection and a failed resource load, then asserts every record
+  on the real app.log with severity + component.
+- **Go-Debugger/ + Wails-Debugger/ (mission §5/§6)**: two FUNCTIONAL
+  toolkits (driver + self-tests with negative controls + READMEs + delve
+  config). Go: fmt/vet/govulncheck (pinned v1.9.0 = CI)/race/cover/fuzz/
+  profile/trace/delve; real fuzz targets now guard the manifest parser and
+  the ASCII sanitizer (seeds run in the default suite). Wails: JS module
+  syntax, import-graph resolution, HTML structure, frontend↔facade command
+  consistency and readiness markers. Both are REQUIRED build-linux gates.
+- **FFmpeg downloads (mission §7)**: the user-reported defect
+  (`refusing redirect to unapproved host release-assets.githubusercontent.com`)
+  came from mediatools' OWN allowlist missing GitHub's release-asset host
+  (ghreq's copy already had it). Host added with parity documentation; the
+  exact-host policy is otherwise UNCHANGED (HTTPS-only, unapproved-host
+  refusal, HTTP-downgrade refusal, 5-hop bound — all regression-tested, plus
+  an end-to-end install test through the real 302 shape with zero real
+  network).
+- **The error banner (mission §8)**: the "annoying box below the top bar"
+  was the honest error surface with a DEFECT — dismissal never stuck (the
+  15 s recovery beat resurrected the identical message) and empty messages
+  rendered an almost-empty strip. Dismissal now pins the dismissed message
+  (sticky), empty messages get honest fallback text, a recovered API re-arms
+  the banner. Contract test locks it in.
+- **Unified Home production workspace (mission §9)**: the Home page is now
+  the complete Import → Analyze → Design → Preview → Export → Final-video
+  workflow (persistent sections, responsive). Every control runs the REAL
+  backend surface (same import command, same transport commands, same
+  preset apply, quick export controls WRITE the canonical Export-form
+  selects, same export pipeline), drag-and-drop import arrives through the
+  NATIVE window (Wails v3.1.0 file drop — paths never cross into the web
+  layer), and `export.open-folder` reveals the Go-owned result directory.
+- **Traceability (mission §10)**: docs/REQUIREMENTS-TRACEABILITY.md gained
+  rows CI-40…WS-45 with evidence and honest statuses; hosted-CI results are
+  explicitly NOT claimed (no push was authorized or performed).
+
+
 ## Run 46691002667 repair run — comprehensive backend+frontend runtime logging, persistent Retry button removed (tab-preserving recovery), DNA-to-video workflow connected, honest engine guidance, log-tail severity rendering (2026-12-02)
 
 - **Comprehensive runtime logging (task 1)**: the hosted-built product's app.log captured only the startup banner while the user saw multiple visible errors — the backend simply never logged. Now every consequential record lands in ONE live log: the facade logs every command OUTCOME (invalid/unknown input = WARN `command.invalid`, refused operation = ERROR `command.rejected`, consequential mutating commands = INFO `command ok`, each with the command id and reason), the studio mirrors its lifecycle events from the single `emit()` choke point (`import.*`, `analysis.*`, `export.*`, `project.*` — failures ERROR, completions INFO, progress-class events excluded), terminal play outcomes log (`play.failed` ERROR, `play.superseded` WARN, `play.device` INFO), and contained panics are RECORDED with the goroutine stack instead of swallowed (`shell` `logPanic` for the `/api/command` handler + mediatools installer — which also answers a typed 500 now —, `play.sink.panic` in the studio dispatcher, `playback.PanicHook` in the transport trampoline). On the frontend, pane-visible API failures (`showAPIError`) now feed the same bounded/deduped `/api/uilog` intake as console/uncaught captures (`ui/api` component). The Diagnostics log tail renders per-line severity classes so the one ERROR in a wall of INFO is visible. Go regressions: `service_logging_test.go` (4 tests) + `studio_logging_test.go` (3 tests) — all fail for the pre-fix silent state.

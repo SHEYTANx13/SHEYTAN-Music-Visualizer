@@ -32,6 +32,7 @@ import { drawMusicVideoCanvas } from "./canvas.js";
 import { wireMaintenance } from "./maintenance.js";
 import { refreshLayoutPolicy, startLayoutPolicy } from "./layoutpolicy.js";
 import { installUILogCapture } from "./uilog.js";
+import { wireHomeWorkflow, renderHomeWorkflow } from "./workspace.js";
 import { installScrollLock } from "./scrolllock.js";
 import { initFirstRunProfile } from "./firstrun.js";
 
@@ -69,6 +70,9 @@ export async function loadAll() {
         hideBootSkeletons();
         markAPIHealthy();
         drawMusicVideoCanvas();
+        /* Run-46792408706 unified workflow: the Home page mirrors the
+         * real production state on the same bounded refresh. */
+        renderHomeWorkflow();
         setStatus("all surfaces refreshed");
     } catch (err) {
         hideBootSkeletons();
@@ -124,6 +128,7 @@ export function startTransportPolling() {
             // (transport playhead, DNA bands, world plan). Draw-only on
             // data change: no animation loop, no per-frame cost.
             drawMusicVideoCanvas();
+            renderHomeWorkflow();
         } catch (err) {
             showAPIError(err.message);
         }
@@ -133,6 +138,10 @@ export function startTransportPolling() {
 
 export function boot() {
     wireButtons();
+    /* Run-46792408706 unified workflow: the Home page is the central
+     * music-production workspace (import -> analyze -> design ->
+     * preview -> export -> final video, one page). */
+    wireHomeWorkflow();
     wireIntensityOptions();
     wireApplyPresetButtons();
     wireExportControls();

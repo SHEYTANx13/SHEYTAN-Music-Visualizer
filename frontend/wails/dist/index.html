@@ -58,16 +58,152 @@
     <main id="workspace" class="workspace workspace-root">
 
         <section id="pane-home" class="pane" data-dest="home" hidden>
-            <h2>Home</h2>
+            <h2>Studio Workspace</h2>
             <p class="pane-desc" id="home-desc"></p>
+            <p class="note" id="home-workflow-note">The complete music-video production path lives on this page:
+            import a song, let it analyze, choose the look, preview, export and open the finished file &mdash;
+            top to bottom, without visiting the other tabs. Advanced configuration stays in its dedicated
+            tabs (Song DNA, Templates, Export, Downloads, Settings).</p>
+
+            <!-- A. Import -->
+            <div class="wf-section" id="wf-import">
+                <div class="wf-head">
+                    <span class="wf-step">1</span><h3>Import</h3>
+                    <span id="wf-import-chip" class="status-chip" role="status" aria-live="polite">no track</span>
+                </div>
+                <div class="wf-body">
+                    <div class="studio-import">
+                        <button type="button" id="cmd-home-import" class="btn btn-primary">Import Music</button>
+                        <span class="note">Native file dialog (WAV / MP3 / FLAC / Ogg), or drag a file onto the app window.</span>
+                    </div>
+                    <dl id="home-track-kv" class="kv"></dl>
+                    <p class="note" id="home-engine-note" hidden></p>
+                </div>
+            </div>
+
+            <!-- B. Analyze -->
+            <div class="wf-section" id="wf-analyze">
+                <div class="wf-head">
+                    <span class="wf-step">2</span><h3>Analyze</h3>
+                    <span id="wf-dna-chip" class="status-chip" data-state="no-track" role="status" aria-live="polite">no track</span>
+                </div>
+                <div class="wf-body">
+                    <p class="note" id="wf-analyze-note">The import starts the real DSP analysis automatically; the derived Song DNA tunes the visualizer.</p>
+                    <dl id="wf-analyze-kv" class="kv"></dl>
+                </div>
+            </div>
+
+            <!-- C. Design -->
+            <div class="wf-section" id="wf-design">
+                <div class="wf-head">
+                    <span class="wf-step">3</span><h3>Design</h3>
+                    <span id="wf-design-chip" class="status-chip" role="status" aria-live="polite">defaults</span>
+                </div>
+                <div class="wf-body">
+                    <p class="note" id="wf-design-note">The DNA-derived artistic defaults drive the render. Applying a preset reconfigures the shared visualizer catalog; the full template catalog lives in the Templates tab.</p>
+                    <ul id="wf-preset-list" class="preset-list"></ul>
+                </div>
+            </div>
+
+            <!-- D. Preview -->
+            <div class="wf-section" id="wf-preview">
+                <div class="wf-head">
+                    <span class="wf-step">4</span><h3>Preview</h3>
+                    <span id="wf-transport-chip" class="status-chip" role="status" aria-live="polite">unknown</span>
+                </div>
+                <div class="wf-body">
+                    <div class="transport">
+                        <div class="transport-buttons">
+                            <button type="button" id="cmd-home-play-pause" data-command="transport.play-pause">Play / Pause</button>
+                            <button type="button" id="cmd-home-stop" data-command="transport.stop">Stop</button>
+                            <button type="button" id="cmd-home-seek-back" data-command="transport.seek-back">&laquo; 10s</button>
+                            <button type="button" id="cmd-home-seek-forward" data-command="transport.seek-forward">10s &raquo;</button>
+                        </div>
+                        <div class="position-strip">
+                            <span id="wf-transport-position">position: unknown</span>
+                            <span id="wf-transport-total">total: unknown</span>
+                        </div>
+                    </div>
+                    <div class="mv-canvas-frame">
+                        <div class="mv-canvas-head">
+                            <h3>Music video canvas</h3>
+                            <span id="home-canvas-state" class="status-chip" role="status" aria-live="polite">waiting for evidence</span>
+                        </div>
+                        <canvas id="home-canvas" aria-label="Music video evidence canvas: measured spectral bands, world-plan chapter timeline, beat grid and the real transport playhead" role="img"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- E. Export -->
+            <div class="wf-section" id="wf-export">
+                <div class="wf-head">
+                    <span class="wf-step">5</span><h3>Export</h3>
+                    <span id="wf-export-chip" class="status-chip" data-state="idle" role="status" aria-live="polite">idle</span>
+                </div>
+                <div class="wf-body">
+                    <p class="note" id="wf-engine-note" hidden></p>
+                    <div class="export-form">
+                        <div class="export-field">
+                            <label for="wf-export-width">Resolution</label>
+                            <select id="wf-export-width">
+                                <option value="1280" data-height="720">1280 &times; 720 (HD)</option>
+                                <option value="1920" selected data-height="1080">1920 &times; 1080 (Full HD)</option>
+                                <option value="2560" data-height="1440">2560 &times; 1440 (QHD)</option>
+                                <option value="3840" data-height="2160">3840 &times; 2160 (4K UHD)</option>
+                            </select>
+                        </div>
+                        <div class="export-field">
+                            <label for="wf-export-fps">Frame rate</label>
+                            <select id="wf-export-fps">
+                                <option value="24">24 fps</option>
+                                <option value="30" selected>30 fps</option>
+                                <option value="60">60 fps</option>
+                            </select>
+                        </div>
+                        <div class="export-field">
+                            <label for="wf-export-codec">Video codec</label>
+                            <select id="wf-export-codec">
+                                <option value="" selected>H.264 (compatibility)</option>
+                                <option value="hevc">HEVC (H.265)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="export-actions">
+                        <button type="button" id="cmd-home-export-start" class="btn btn-primary">Render Music Video</button>
+                        <span class="note">The native save dialog opens; live progress lands below and in the Export tab (trim, quality, subtitles and previews stay there).</span>
+                    </div>
+                    <div class="export-progress" id="wf-export-progress" hidden>
+                        <div class="export-progress-head">
+                            <span id="wf-export-phase" class="export-phase">phase: rendering</span>
+                            <span id="wf-export-percent" class="export-percent">0%</span>
+                        </div>
+                        <div class="export-bar" id="wf-export-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                            <div class="export-bar-fill" id="wf-export-bar-fill"></div>
+                        </div>
+                    </div>
+                    <p class="export-error" id="wf-export-error" hidden></p>
+                </div>
+            </div>
+
+            <!-- F. Final video -->
+            <div class="wf-section" id="wf-final">
+                <div class="wf-head">
+                    <span class="wf-step">6</span><h3>Final video</h3>
+                    <span id="wf-final-chip" class="status-chip" role="status" aria-live="polite">none yet</span>
+                </div>
+                <div class="wf-body">
+                    <p class="export-result" id="wf-final-result"></p>
+                    <div class="create-video-row">
+                        <button type="button" id="cmd-home-open-folder" class="btn">Open folder&hellip;</button>
+                        <span class="note">Opens the finished video's folder in the OS file manager (the app never exposes the path to the web layer).</span>
+                    </div>
+                </div>
+            </div>
+
             <div class="card-grid">
                 <div class="card">
                     <h3>Build</h3>
                     <dl id="home-build" class="kv"></dl>
-                </div>
-                <div class="card">
-                    <h3>Transport</h3>
-                    <dl id="home-transport" class="kv"></dl>
                 </div>
                 <div class="card">
                     <h3>Renderer evidence</h3>
@@ -78,12 +214,11 @@
                     <h3>Data layout</h3>
                     <dl id="home-data" class="kv"></dl>
                 </div>
+                <div class="card">
+                    <h3>Transport</h3>
+                    <dl id="home-transport" class="kv"></dl>
+                </div>
             </div>
-            <p class="note">
-                Make a music video in three steps: import your music in the
-                Studio, let the measured Song DNA tune the visualizer (see the
-                Song DNA tab), then export the MP4 from the Export tab.
-            </p>
         </section>
 
         <section id="pane-studio" class="pane" data-dest="studio" hidden>
@@ -513,6 +648,15 @@
         <span id="status-footer" class="status-footer"></span>
     </footer>
 
+    <!-- Run-46792408706 comprehensive runtime logging: the EARLY
+         capture loads before the main module chain so startup and
+         module-initialization failures (including failed resource
+         loads, which only capture-phase listeners see) reach the
+         /api/uilog runtime-log intake even when js/uilog.js itself
+         never gets to run. js/uilog.js installs the full bounded
+         capture afterwards and takes over via
+         window.__sheytanUiLogTakeover (no double records). -->
+    <script src="js/earlylog.js" type="module"></script>
     <script src="main.js" type="module"></script>
 </body>
 </html>

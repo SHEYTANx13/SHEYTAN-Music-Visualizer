@@ -249,6 +249,24 @@ func (l *Log) Logger() *slog.Logger {
 	return l.logger
 }
 
+// SetAsDefault installs this log's slog logger as the PROCESS default
+// (run-46792408706 comprehensive logging). slog.SetDefault also routes
+// the standard library log package's output (log.Printf / log.Println
+// / anything writing through log.Default()) through the SAME handler,
+// so std-logger diagnostics — including dependency code that logs via
+// the standard logger — land in the canonical app.log instead of
+// vanishing into an unsaved stderr stream. The bridge preserves the
+// std line as the record message at INFO severity; the ASCII
+// sanitizer and the rotation policy are inherited unchanged. Nil-safe:
+// a failed Init (stderr fallback) may still call this method.
+func (l *Log) SetAsDefault() {
+	logger := l.Logger()
+	if logger == nil {
+		return
+	}
+	slog.SetDefault(logger)
+}
+
 // Path returns the active log file path (empty for the stderr
 // fallback).
 func (l *Log) Path() string {

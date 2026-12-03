@@ -135,6 +135,11 @@ var uiKinds = map[string]bool{
 	"unhandled-rejection": true,
 	"console-error":       true,
 	"console-warning":     true,
+	// Run-46792408706 comprehensive runtime logging: failed frontend
+	// resource loads (script/stylesheet/media elements) are captured
+	// by the early capture (js/earlylog.js, capture phase) and land
+	// through the same bounded intake.
+	"resource-error": true,
 }
 
 // normalizeUIReport validates and bounds one report. The level defaults

@@ -1,0 +1,40 @@
+Delve debugging — SHEYTAN Music Visualizer (Go-Debugger/delve)
+
+Install (any supported platform):
+    go install github.com/go-delve/delve/cmd/dlv@latest
+
+Launch the desktop shell under delve (canonical build profile):
+    # linux/darwin (cgo or purego — the repository's canonical link
+    # configuration needs -tags goffi_static with the wgpu/goffi stack):
+    dlv debug -headless --listen=:2345 -- ./cmd/app-wails
+    # then attach your IDE to localhost:2345.
+
+Attach to the packaged product (portable packages, e.g. Windows):
+    dlv attach <pid>            # the product must be built with
+                                # -gcflags="all=-N -l" for full source
+                                # debugging; a stripped release build
+                                # exposes only the function table.
+
+VS Code (launch.json equivalent — Go-Debugger/delve/launch.json):
+    {
+      "version": "0.2.0",
+      "configurations": [
+        {
+          "name": "Debug app-wails (canonical tags)",
+          "type": "go",
+          "request": "launch",
+          "mode": "debug",
+          "program": "${workspaceFolder}/cmd/app-wails",
+          "buildFlags": "-tags goffi_static,purego,sheytan_nogpu",
+          "env": {"SHEYTAN_LOG_DIR": "${workspaceFolder}/Go-Debugger/out/logs"}
+        }
+      ]
+    }
+
+Notes:
+- SHEYTAN_LOG_DIR above keeps the developer run's app.log inside
+  Go-Debugger/out/ (development-only, never packaged).
+- Never debug against the user's real data root on a shared machine.
+- Breakpoints inside the audio callback thread (internal/playback
+  device goroutine) will break real-time output; prefer logging there
+  (the canonical runtime log) over interactive breakpoints.

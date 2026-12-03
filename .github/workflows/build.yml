@@ -1987,60 +1987,24 @@ jobs:
       contents: read
     runs-on: ubuntu-26.04
     steps:
+      # Run-46792408706 fixture refactor: the gate evaluation lives in
+      # scripts/ci/final-verdict.sh — the SINGLE authority for the
+      # verdict — so the deterministic matrix fixtures in
+      # scripts/ci/tests/test-final-verdict-matrix.sh run the EXACT
+      # code the workflow runs (all seven required scenarios: all
+      # success → PASS; one failed/cancelled/abandoned/skipped/unknown/
+      # missing → FAIL). Each result is interpolated ONCE here as a
+      # literal env mapping (no dynamic needs[<var>] indexing — the
+      # run-43612608237 defect stays impossible; enforced by
+      # scripts/ci/tests/test-verdict-expression.sh).
       - name: Fail closed unless every required gate succeeded
-        run: |
-          set -Eeuo pipefail
-          failed=0
-          # Run 43612608237 red-gate repair: the former step interpolated
-          # a SHELL loop variable named `job` as a needs map key (the
-          # broken form was `needs[ <loop-var> ].result` inside a GitHub
-          # Actions expression) — actionlint correctly resolved `job` to
-          # the GitHub Actions `job` CONTEXT OBJECT and rejected the
-          # object used where a string `needs` map key is required
-          # (build-desktop.yml:1186). Expression interpolation also runs
-          # ONCE when the step script is generated, so a dynamic loop key
-          # can never yield per-iteration results. Each required gate's
-          # result is therefore selected through a literal scalar key in
-          # this case dispatch; the loop variable is renamed `gate` so it
-          # cannot shadow any Actions context name.
-          # scripts/ci/tests/test-verdict-expression.sh asserts this
-          # shape statically (run 46255704023: formerly enforced by the
-          # hosted preflight job, which was removed by task order; the
-          # fixture remains the enforcement).
-          # PRIORITY-B FINAL VERDICT CONTRACT: every REQUIRED evidence
-          # gate must have succeeded. A skipped or
-          # blocked required gate is not a pass; if: always() on the
-          # verdict only guarantees the truthful report, never success.
-          # REQUIRED (run 46255704023 update): build-windows,
-          # build-linux, build-macos, build-android (real arm64 APK) and
-          # collect-logs. publish-products runs AFTER this verdict by
-          # explicit task order (the very last job); its own conclusion
-          # reddens the run when a publication step fails, and it is
-          # skipped unless every required gate above is green. (The iOS
-          # compile smoke was removed by the run-45347124889 update: iOS
-          # is not a supported target at this stage. The hosted preflight
-          # job was removed by the run-46255704023 task order.)
-          for gate in build-windows build-linux build-macos build-android collect-logs; do
-            case "$gate" in
-              build-windows)     result="${{ needs.build-windows.result }}" ;;
-              build-linux)       result="${{ needs.build-linux.result }}" ;;
-              build-macos)       result="${{ needs.build-macos.result }}" ;;
-              build-android)     result="${{ needs.build-android.result }}" ;;
-              collect-logs)      result="${{ needs.collect-logs.result }}" ;;
-              *)                 result="unknown" ;;
-            esac
-            echo "${gate}: ${result}"
-            if [ "$result" != "success" ]; then
-              echo "::error title=Required gate ${gate} did not succeed::result=${result} - see the ${gate} job log and the diagnostics artifact SHEYTAN-Music-Visualizer-all-logs.txt"
-              failed=1
-            fi
-          done
-          if [ "$failed" -ne 0 ]; then
-            echo "FINAL VERDICT: RED - one or more required gates failed; the diagnostics artifact was still collected and uploaded (see collect-logs)."
-            exit 1
-          fi
-          echo "FINAL VERDICT: GREEN - all four product platforms and the consolidated diagnostics are green; publish-products follows as the last job."
-          echo "CodeQL runs as the independent codeql workflow (.github/workflows/codeql.yml); its results are reported there and do not gate this build."
+        env:
+          RESULT_BUILD_WINDOWS: ${{ needs.build-windows.result }}
+          RESULT_BUILD_LINUX: ${{ needs.build-linux.result }}
+          RESULT_BUILD_MACOS: ${{ needs.build-macos.result }}
+          RESULT_BUILD_ANDROID: ${{ needs.build-android.result }}
+          RESULT_COLLECT_LOGS: ${{ needs.collect-logs.result }}
+        run: bash scripts/ci/final-verdict.sh
 
   publish-products:
     # PRIORITY-B: the ONE workflow-wide product publisher. Platform jobs
@@ -2074,28 +2038,57 @@ jobs:
         with:
           persist-credentials: false
 
+      # Run-46792408706 repair: EVERY evidence-producing job bootstraps
+      # ci-logs before any step writes into it (the scripts/ci logging
+      # contract, docs/agent.md §6). The publisher previously skipped
+      # this, so the final "Record the publication outcome" step teed
+      # into ci-logs/publish-products.log with no directory present and
+      # FAILED — the last stage of a fully green run could never go
+      # green. Deterministic fixture:
+      # scripts/ci/tests/test-publish-artifact-names.sh.
+      - name: Bootstrap CI log directories (guaranteed evidence)
+        run: bash scripts/ci/bootstrap-logs.sh
+
+      # Run-46792408706 repair (THE final-gate defect): the download
+      # names below must be the names the artifacts ACTUALLY carry.
+      # Every lane candidate upload uses the direct-delivery mode
+      # (archive: false, exactly one file path), whose documented
+      # contract (see the collector's upload step) is: the artifact is
+      # named after the file's BASENAME and the `name:` input is
+      # IGNORED. The lane steps still SET the candidate names, but the
+      # artifacts really exist as the final package names — proven by
+      # run 46792408706 (upload steps success; download by the
+      # candidate name failed with "Artifact not found"; the user's own
+      # product came from the basename artifact). Downloading by the
+      # real names keeps the fail-closed publication order intact:
+      # nothing is re-published until this job runs AFTER a green
+      # final-verdict. Deterministic fixtures:
+      # scripts/ci/tests/test-publish-artifact-names.sh
+      # (candidate-upload name vs effective name, publish download
+      # names, publisher bootstrap, negative control for the old
+      # broken shape).
       - name: Download the Windows candidate package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-candidate-attempt${{ github.run_attempt }}
+          name: SHEYTAN-Music-Visualizer-windows-x64.zip
           path: candidates/
 
       - name: Download the Linux candidate package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: linux-candidate-attempt${{ github.run_attempt }}
+          name: SHEYTAN-Music-Visualizer-linux-x64.tar.gz
           path: candidates/
 
       - name: Download the macOS candidate package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: macos-candidate-attempt${{ github.run_attempt }}
+          name: SHEYTAN-Music-Visualizer-macos-arm64.app.zip
           path: candidates/
 
       - name: Download the Android candidate package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: android-candidate-attempt${{ github.run_attempt }}
+          name: SHEYTAN-Music-Visualizer-android-arm64.apk
           path: candidates/
 
       - name: Re-validate every candidate and stage the final names
@@ -2164,6 +2157,17 @@ jobs:
             echo "On any earlier failure this job is skipped; the internal candidate artifacts then remain visible as evidence (documented delta from the former cleanup-internal job)."
             date -u '+published_utc=%Y-%m-%dT%H:%M:%SZ'
           } | tee ci-logs/publish-products.log
+          # Run-46792408706 repair: the publisher's own evidence also
+          # lands in the run summary (survives the post-publication
+          # cleanup; no extra artifact is created).
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### publish-products outcome"
+              echo "- four final products published under their final names (Windows ZIP, Linux tar.gz, macOS app.zip, Android APK)."
+              echo "- publish-products is the very last job; it runs only after a green final-verdict."
+              date -u '+- published_utc=%Y-%m-%dT%H:%M:%SZ'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Former cleanup-internal job absorbed (run 46255704023): after
       # publication every temporary artifact (candidates AND any log

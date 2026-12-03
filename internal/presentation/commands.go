@@ -25,28 +25,34 @@ const (
 	CmdExportPreview       CommandID = "export.preview"
 	CmdExportSubtitle      CommandID = "export.subtitle"
 	CmdExportSubtitleClear CommandID = "export.subtitle.clear"
-	CmdRendererSelect      CommandID = "renderer.select"
-	CmdModeSet             CommandID = "visualizer.mode.set"
-	CmdPaletteSet          CommandID = "visualizer.palette.set"
-	CmdSensitivitySet      CommandID = "visualizer.sensitivity.set"
-	CmdBackgroundLayerSet  CommandID = "visualizer.background-layer.set"
-	CmdPresetApply         CommandID = "visualizer.preset.apply"
-	CmdIntensitySet        CommandID = "theme.intensity.set"
-	CmdReducedMotionSet    CommandID = "theme.reduced-motion.set"
-	CmdReducedGlowSet      CommandID = "theme.reduced-glow.set"
-	CmdNavigate            CommandID = "navigate"
-	CmdTabsReorder         CommandID = "workspace.tabs.reorder"
-	CmdTabsReset           CommandID = "workspace.tabs.reset"
-	CmdSplitOrientation    CommandID = "workspace.split.orientation"
-	CmdPanelCollapse       CommandID = "workspace.panel.collapse"
-	CmdPanelRestore        CommandID = "workspace.panel.restore"
-	CmdLayoutReset         CommandID = "workspace.layout.reset"
-	CmdMediaToolsInstall   CommandID = "mediatools.install"
-	CmdMediaToolsOpen      CommandID = "mediatools.open"
-	CmdAnalyzePath         CommandID = "systemfiles.analyze"
-	CmdHelpOpen            CommandID = "help.open"
-	CmdLogsReveal          CommandID = "logs.reveal"
-	CmdDiagnosticsExport   CommandID = "diagnostics.export"
+
+	// Run-46792408706 unified workflow (mission §9F): reveal the
+	// DIRECTORY of the last finished export result in the OS file
+	// manager. The path comes from the Go-owned export job â the web
+	// layer never supplies or learns it through this command.
+	CmdExportOpenFolder   CommandID = "export.open-folder"
+	CmdRendererSelect     CommandID = "renderer.select"
+	CmdModeSet            CommandID = "visualizer.mode.set"
+	CmdPaletteSet         CommandID = "visualizer.palette.set"
+	CmdSensitivitySet     CommandID = "visualizer.sensitivity.set"
+	CmdBackgroundLayerSet CommandID = "visualizer.background-layer.set"
+	CmdPresetApply        CommandID = "visualizer.preset.apply"
+	CmdIntensitySet       CommandID = "theme.intensity.set"
+	CmdReducedMotionSet   CommandID = "theme.reduced-motion.set"
+	CmdReducedGlowSet     CommandID = "theme.reduced-glow.set"
+	CmdNavigate           CommandID = "navigate"
+	CmdTabsReorder        CommandID = "workspace.tabs.reorder"
+	CmdTabsReset          CommandID = "workspace.tabs.reset"
+	CmdSplitOrientation   CommandID = "workspace.split.orientation"
+	CmdPanelCollapse      CommandID = "workspace.panel.collapse"
+	CmdPanelRestore       CommandID = "workspace.panel.restore"
+	CmdLayoutReset        CommandID = "workspace.layout.reset"
+	CmdMediaToolsInstall  CommandID = "mediatools.install"
+	CmdMediaToolsOpen     CommandID = "mediatools.open"
+	CmdAnalyzePath        CommandID = "systemfiles.analyze"
+	CmdHelpOpen           CommandID = "help.open"
+	CmdLogsReveal         CommandID = "logs.reveal"
+	CmdDiagnosticsExport  CommandID = "diagnostics.export"
 
 	// User assets + on-demand performance (run 46188188887).
 	CmdAssetImport          CommandID = "assets.import"
@@ -87,6 +93,7 @@ func ValidateCommand(id CommandID) error {
 	case CmdImportAudio, CmdPlayPause, CmdStop, CmdSeekBack, CmdSeekForward,
 		CmdSetVolume, CmdProjectSave, CmdProjectOpen, CmdExportStart,
 		CmdExportCancel, CmdExportPreview, CmdExportSubtitle,
+		CmdExportOpenFolder,
 		CmdExportSubtitleClear, CmdRendererSelect, CmdModeSet, CmdPaletteSet,
 		CmdSensitivitySet, CmdBackgroundLayerSet, CmdPresetApply,
 		CmdIntensitySet, CmdReducedMotionSet, CmdReducedGlowSet,

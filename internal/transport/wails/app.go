@@ -14,14 +14,18 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
+	"path/filepath"
+	"strings"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/appicon"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/brand"
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/jobs"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/logging"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/playback"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/render"
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/studio"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // BuildApp creates the single-window Wails application for the web
@@ -55,10 +59,23 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 						slog.String("panic", fmt.Sprintf("%v", r)))
 				}()
 			}
+			// Run-46792408706 comprehensive logging: contained panics
+			// in job OnDone completion callbacks (internal/jobs) are
+			// reported with the same discipline — the scheduler keeps
+			// the job outcome; only the callback panic was silent.
+			jobs.PanicHook = func(op string, r any) {
+				func() {
+					defer func() { _ = recover() }()
+					logger.Error("contained panic in a job completion callback",
+						slog.String("component", "jobs"),
+						slog.String("operation", op),
+						slog.String("panic", fmt.Sprintf("%v", r)))
+				}()
+			}
 		}
 	}
 
-	app := application.New(application.Options{
+	appOpts := application.Options{
 		Name:        brand.ProductName,
 		Description: "SHEYTAN Music Visualizer BETA — web-technology shell (control/status surface; the web shell does not render the visualizer)",
 		// Brand icon on the runtime surface (run 46121470729
@@ -77,7 +94,22 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 		Assets: application.AssetOptions{
 			Handler: NewAssetHandler(svc),
 		},
-	})
+	}
+	// Run-46792408706 comprehensive logging: Wails' own diagnostics
+	// (window/webview lifecycle, service registration, asset server,
+	// transport errors) previously went to the library default — a text
+	// handler discarding EVERYTHING (v3.1.0 application.Options.Logger
+	// default). Routing the pinned library's logger into the canonical
+	// runtime log makes Wails-side failures traceable in the same
+	// timestamped file as Go/frontend records. Nil-safe: headless/test
+	// builds keep the discard default.
+	if lg != nil {
+		// Every record the pinned Wails library writes carries the
+		// WAILS component id, so its window/transport/service
+		// diagnostics are classifiable next to GO and FRONTEND records.
+		appOpts.Logger = lg.Logger().With(slog.String("component", "WAILS"))
+	}
+	app := application.New(appOpts)
 
 	// app.quit leaves the web layer with an explicit, window-owned
 	// action instead of process-level privileges.
@@ -183,7 +215,7 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 	// Exactly ONE top-level window. The title comes from the brand
 	// authority; the obsidian background avoids a white flash before
 	// the first webview paint.
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            brand.WindowTitle(),
 		Width:            1280,
@@ -191,7 +223,66 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 		MinWidth:         960,
 		MinHeight:        600,
 		BackgroundColour: application.NewRGBA(0x08, 0x08, 0x08, 0xFF),
+		// Run-46792408706 unified workflow (mission §9A): drag-and-drop
+		// import. The NATIVE window receives the drop (the dropped file
+		// path never crosses into the web layer); the same bounded
+		// import lane (studio.ImportFile) runs exactly as the dialog
+		// path does.
+		EnableFileDrop: true,
+	})
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(ev *application.WindowEvent) {
+		svc.handleDroppedFiles(ev.Context().DroppedFiles())
 	})
 
 	return app
+}
+
+// audioDropExts is the honest quick-accept filter of the drop surface:
+// exactly the containers the import dialog offers (WAV/MP3/FLAC/Ogg —
+// the audio package's registered decoders; deeper validation stays in
+// the real decoder, which refuses malformed files with a typed error).
+var audioDropExts = map[string]bool{
+	".wav": true, ".mp3": true, ".flac": true, ".ogg": true, ".oga": true,
+}
+
+// handleDroppedFiles imports the first dropped audio file through the
+// SAME bounded import lane the dialog path uses (run-46792408706,
+// mission §9A). Dropped paths stay inside Go forever: no path ever
+// crosses into the web layer. Unsupported drops are refused with a
+// logged, actionable record — never a silent no-op.
+func (s *SheytanService) handleDroppedFiles(files []string) {
+	lg := s.runtimeLog()
+	logf := func(level, msg string) {
+		if lg == nil || lg.Logger() == nil {
+			return
+		}
+		defer func() { _ = recover() }()
+		if level == "error" {
+			lg.Logger().Error(msg, slog.String("component", "facade"),
+				slog.String("operation", "import.drop"))
+		} else {
+			lg.Logger().Warn(msg, slog.String("component", "facade"),
+				slog.String("operation", "import.drop"))
+		}
+	}
+	for _, f := range files {
+		ext := strings.ToLower(filepath.Ext(f))
+		if audioDropExts[ext] {
+			go func(p string) {
+				// studio.ImportFile is non-blocking (bounded lane enqueue)
+				// and emits the import lifecycle events itself; a refusal
+				// (import already running, saturated lane) is surfaced by
+				// the studio events + this error record.
+				if err := s.studio.ImportFile(p); err != nil && lg != nil && lg.Logger() != nil {
+					defer func() { _ = recover() }()
+					lg.Logger().Error("dropped-file import refused",
+						slog.String("component", "facade"),
+						slog.String("operation", "import.drop"),
+						slog.String("reason", err.Error()))
+				}
+			}(f)
+			return
+		}
+	}
+	logf("warn", "dropped item is not an importable audio file (WAV / MP3 / FLAC / Ogg)")
 }

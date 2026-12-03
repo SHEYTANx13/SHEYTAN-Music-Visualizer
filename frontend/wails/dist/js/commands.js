@@ -7,7 +7,7 @@
  * refresh the visible state after a successful run.
  */
 
-import { postCommand, showAPIError, setStatus } from "./api.js";
+import { dismissAPIError, postCommand, showAPIError, setStatus } from "./api.js";
 import { $, setText } from "./dom.js";
 import { state } from "./state.js";
 import { loadLibrary, loadSettings, loadTransport, setIntensityChangeHandler, setPresetApplyHandler } from "./loaders.js";
@@ -131,8 +131,12 @@ export function wireButtons() {
     const dismiss = $("error-dismiss");
     if (dismiss) {
         dismiss.addEventListener("click", () => {
-            const banner = $("error-banner");
-            if (banner) banner.hidden = true;
+            /* Run-46792408706 UI-box repair: the dismissal STICKS —
+             * api.js pins the dismissed message so the bounded
+             * recovery loop cannot resurrect the identical error;
+             * a different message or a recovered API re-arms the
+             * banner. The topbar chip keeps the honest live state. */
+            dismissAPIError();
         });
     }
     const dnaCreate = $("cmd-dna-create-video");

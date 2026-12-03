@@ -176,6 +176,13 @@ let installed = false;
 export function installUILogCapture() {
     if (installed) return;
     installed = true;
+    /* Run-46792408706 comprehensive runtime logging: the EARLY capture
+     * (js/earlylog.js, zero imports, loaded before the main module
+     * chain) hands ownership over the moment this full capture is
+     * installed — the flag makes earlylog's handlers yield so records
+     * can never double, and this module's handlers take the events
+     * from here on (one owner, one bounded intake). */
+    try { window.__sheytanUiLogTakeover = true; } catch { /* never throw */ }
 
     /* Run 46691002667: every pane-visible API failure becomes a
      * logged record (severity error, component ui/api) — the user

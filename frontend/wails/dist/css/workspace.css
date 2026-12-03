@@ -126,3 +126,63 @@
 /* Run 46691002667 task 1: severity-highlighted log tail lines. */
 #logtail-view .logline-error { color: var(--c-status-error); font-weight: 600; }
 #logtail-view .logline-warn { color: var(--c-secondary-antiqueGold); }
+
+/* ------------------------------------------------------------------ */
+/* Run-46792408706 unified production workflow (Home workspace)        */
+/* One page: Import -> Analyze -> Design -> Preview -> Export -> Final */
+/* Persistent sections with a clear hierarchy; responsive below.       */
+/* ------------------------------------------------------------------ */
+
+.wf-section {
+    background: var(--c-surface-deepCharcoal);
+    border: 1px solid var(--c-line-divider);
+    border-radius: var(--radius-md);
+    padding: 12px 14px;
+    margin: 0 0 14px;
+}
+
+.wf-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.wf-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.wf-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: var(--radius-md);
+    background: var(--c-accent-infernalRed);
+    color: var(--c-text-primary);
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.wf-head .status-chip { margin-left: auto; }
+
+.wf-body { padding-left: 2px; }
+
+#home-canvas {
+    width: 100%;
+    height: 220px;
+    display: block;
+    background: var(--c-surface-obsidian);
+    border: 1px solid var(--c-line-divider);
+    border-radius: var(--radius-md);
+}
+
+/* Vertical/compact: sections stack tighter; touch baselines hold. */
+@media (max-width: 720px) {
+    .wf-section { padding: 10px 10px; }
+    #home-canvas { height: 180px; }
+    .wf-body .export-form { grid-template-columns: 1fr; }
+}

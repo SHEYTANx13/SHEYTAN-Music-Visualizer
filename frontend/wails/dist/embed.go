@@ -45,6 +45,11 @@ func HandledAssets() []string {
 		"js/boot.js",
 		"js/commands.js",
 		"js/dom.js",
+		// Run-46792408706 comprehensive runtime logging: the EARLY
+		// zero-import capture (startup/module-init/resource failures)
+		// is a guaranteed-served asset like every other module.
+		"js/earlylog.js",
+		"js/workspace.js",
 		"js/drag.js",
 		"js/exportpane.js",
 		"js/loaders.js",

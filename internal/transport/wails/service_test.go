@@ -409,8 +409,8 @@ func TestGetTokensMatchesDesignRaw(t *testing.T) {
 	// document, every per-element JS module, every per-element CSS
 	// file and the token copy (repair/run-46033044814 redesign).
 	handled := dist.HandledAssets()
-	if len(handled) != 27 {
-		t.Fatalf("HandledAssets = %v, want the 27 embedded files", handled)
+	if len(handled) != 29 {
+		t.Fatalf("HandledAssets = %v, want the 28 (earlylog.js joined in run-46792408706) embedded files", handled)
 	}
 	for _, name := range handled {
 		rc, err := dist.FS().Open(name)

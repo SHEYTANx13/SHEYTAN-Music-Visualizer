@@ -1,0 +1,24 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug app-wails (canonical tags)",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/cmd/app-wails",
+      "buildFlags": "-tags goffi_static,purego,sheytan_nogpu",
+      "env": {
+        "SHEYTAN_LOG_DIR": "${workspaceFolder}/Go-Debugger/out/logs"
+      }
+    },
+    {
+      "name": "Debug tests (transport facade)",
+      "type": "go",
+      "request": "launch",
+      "mode": "test",
+      "program": "${workspaceFolder}/internal/transport/wails",
+      "buildFlags": "-tags goffi_static"
+    }
+  ]
+}

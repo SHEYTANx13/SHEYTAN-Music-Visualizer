@@ -868,3 +868,82 @@ func TestStressMixedWorkload(t *testing.T) {
 	// UI contract; goroutines stay bounded after the storm.
 	s.Shutdown(2 * time.Second)
 }
+
+// TestOnDonePanicIsContainedAndReported (run-46792408706 comprehensive
+// logging): a panicking OnDone completion callback is contained — the
+// job outcome was journaled and metricized BEFORE the callback ran —
+// but the containment is no longer silent: the shell-installed
+// PanicHook receives the report with the lane context, and the
+// scheduler keeps working afterwards.
+func TestOnDonePanicIsContainedAndReported(t *testing.T) {
+	prev := PanicHook
+	t.Cleanup(func() { PanicHook = prev })
+	reports := make(chan string, 4)
+	PanicHook = func(op string, r any) {
+		select {
+		case reports <- op + ":" + fmt.Sprint(r):
+		default:
+		}
+	}
+	s := newTestScheduler(t, Config{})
+	first := make(chan struct{})
+	s.Enqueue(Submit{Type: "on-done-panic", Lane: LaneInteractiveIO,
+		OnDone: func(j *Job) {
+			close(first)
+			panic("on-done exploded")
+		},
+		Run: func(ctx context.Context, j *JobHandle) error { return nil }})
+	select {
+	case <-first:
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnDone callback never ran")
+	}
+	select {
+	case op := <-reports:
+		if !strings.Contains(op, "interactive_io") || !strings.Contains(op, "on-done exploded") {
+			t.Fatalf("panic report lost lane or panic value: %q", op)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("PanicHook was not called for the contained OnDone panic")
+	}
+	// The scheduler survives: subsequent jobs still run.
+	done := make(chan struct{})
+	s.Enqueue(Submit{Type: "after-on-done-panic", Lane: LaneInteractiveIO,
+		OnDone: func(j *Job) { close(done) },
+		Run:    func(ctx context.Context, j *JobHandle) error { return nil }})
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduler did not survive an OnDone panic")
+	}
+}
+
+// TestOnDonePanicWithoutHookStaysContained: nil hook keeps the exact
+// pre-existing behavior (pure containment, no report, no crash).
+func TestOnDonePanicWithoutHookStaysContained(t *testing.T) {
+	prev := PanicHook
+	t.Cleanup(func() { PanicHook = prev })
+	PanicHook = nil
+	s := newTestScheduler(t, Config{})
+	first := make(chan struct{})
+	s.Enqueue(Submit{Type: "on-done-panic-silent", Lane: LaneInteractiveIO,
+		OnDone: func(j *Job) {
+			close(first)
+			panic("silent containment")
+		},
+		Run: func(ctx context.Context, j *JobHandle) error { return nil }})
+	select {
+	case <-first:
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnDone callback never ran")
+	}
+	done := make(chan struct{})
+	s.Enqueue(Submit{Type: "after", Lane: LaneInteractiveIO,
+		OnDone: func(j *Job) { close(done) },
+		Run:    func(ctx context.Context, j *JobHandle) error { return nil }})
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduler did not survive a silent OnDone panic")
+	}
+}

@@ -1350,3 +1350,37 @@ Key engineering facts established this session (full detail in
   cross-compiles green (windows amd64 app-wails/app-android, darwin
   arm64 app-wails, linux app-wails goffi_static+purego). The Android
   APK itself was NOT built locally (no NDK/gomobile in sandbox).
+
+---
+
+## Session record — 2026-12-02 (run 46792408706 repair; delivered as source ZIP + notemv.md)
+
+Concise facts for the next agent; full details in `CHANGELOG.md` and
+`docs/REQUIREMENTS-TRACEABILITY.md` (rows CI-40…WS-45).
+
+- The final CI gate defect was NOT in the verdict logic (it was GREEN):
+  publish-products downloaded candidates by symbolic names the
+  direct-delivery upload contract never creates, and teed into a
+  never-bootstrapped ci-logs/. Both fixed; verdict evaluation extracted to
+  `scripts/ci/final-verdict.sh` with a 32-check matrix fixture; three new
+  REQUIRED build-linux fixture gates (verdict-matrix, publish-artifact-names,
+  verdict-expression). Publish download names MUST stay the basename artifact
+  names unless the upload mode changes — the fixture enforces it.
+- mediatools had its own download-host allowlist INDEPENDENT of ghreq's; they
+  diverged (ghreq had release-assets.githubusercontent.com, mediatools did
+  not). Parity note added at the map; do not add a host to one and not the
+  other.
+- The jobs OnDone silent-containment debt (previous run §9) is CLOSED via
+  `jobs.PanicHook` (wired in app.go BuildApp like playback.PanicHook).
+- Wails v3.1.0 `application.Options.Logger` defaults to a DISCARDING handler;
+  the shell now routes it into app.log with `component=WAILS`. Wails'
+  `EnableFileDrop` + `events.Common.WindowFilesDropped` drive the
+  drag-and-drop import (paths stay in Go).
+- The frontend early capture (`js/earlylog.js`, zero imports) is the ONLY
+  capture that can see module-chain failures; it yields to uilog.js via
+  `window.__sheytanUiLogTakeover`. Keep loading it BEFORE main.js.
+- The Home pane is now the unified production workspace (`js/workspace.js`);
+  its quick export controls WRITE the canonical Export-form selects — do not
+  introduce a second export argument source. The embedded asset manifest
+  (frontend/wails/dist/embed.go HandledAssets + the count assertion in
+  service_test.go) must list every new dist file.

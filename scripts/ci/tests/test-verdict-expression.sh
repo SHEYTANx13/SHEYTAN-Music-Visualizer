@@ -99,6 +99,59 @@ if [ "$wf_count" -eq 0 ]; then
 fi
 echo "verdict-expression fixture scanned $wf_count workflow file(s)"
 
+# Run-46792408706 fixture refactor: when a workflow delegates its final
+# verdict to scripts/ci/final-verdict.sh, the enforcement follows the
+# delegation. The workflow must map EVERY required gate result through
+# a LITERAL env entry `RESULT_*: ${{ needs.<gate>.result }}` (no
+# dynamic indexing, no shell-computed keys), and the verdict authority
+# must carry the matching literal case branch for exactly those gates —
+# so hosted CI and the deterministic matrix fixtures
+# (test-final-verdict-matrix.sh) run the same fail-closed logic.
+verdict_script="$workflows_dir/../../scripts/ci/final-verdict.sh"
+verdict_script="$(cd "$(dirname "$verdict_script")" && pwd)/$(basename "$verdict_script")"
+for wf in "$workflows_dir"/*.yml "$workflows_dir"/*.yaml; do
+  [ -e "$wf" ] || continue
+  if ! grep -q "bash scripts/ci/final-verdict.sh" "$wf"; then
+    continue
+  fi
+  echo "verdict-expression fixture: $wf delegates the final verdict to scripts/ci/final-verdict.sh"
+  if [ ! -f "$verdict_script" ]; then
+    echo "ERROR: verdict authority missing: $verdict_script"
+    fail=1
+    continue
+  fi
+  # Negative control first: if the authority ever regresses to a
+  # dynamic needs[<var>] lookup, this fixture must go red.
+  if grep -qE 'result="\$\{ needs\[[a-z][a-zA-Z0-9_]*\]' "$verdict_script"; then
+    echo "ERROR: $verdict_script interpolates a dynamic identifier as a needs map key"
+    fail=1
+  fi
+  # The workflow's literal env mapping (gate -> RESULT var).
+  wf_gates="$(grep -oE 'RESULT_[A-Z_]+: \$\{\{ needs\.[a-z][a-z0-9-]*\.result \}\}' "$wf" \
+    | sed -E 's/^RESULT_[A-Z_]+: \$\{\{ needs\.([a-z0-9-]+)\.result \}\}$/\1/' | sort -u)"
+  if [ -z "${wf_gates// }" ]; then
+    echo "ERROR: $wf calls final-verdict.sh without any literal 'RESULT_*: \${{ needs.<gate>.result }}' env mapping"
+    fail=1
+    continue
+  fi
+  # The authority's literal case dispatch (gate -> RESULT var).
+  script_gates="$(grep -oE '^\s+[a-z][a-z0-9-]*\)\s+result="\$\{RESULT_[A-Z_]+:-unknown\}"' "$verdict_script" \
+    | sed -E 's/^\s+([a-z0-9-]+)\).*/\1/' | sort -u)"
+  for g in $wf_gates; do
+    if ! echo "$script_gates" | grep -qx "$g"; then
+      echo "ERROR: $wf maps required gate '$g' but the verdict authority has no literal case branch for it"
+      fail=1
+    fi
+  done
+  for g in $script_gates; do
+    if ! echo "$wf_gates" | grep -qx "$g"; then
+      echo "ERROR: verdict authority has a case branch for '$g' but $wf does not map it (orphan branch)"
+      fail=1
+    fi
+  done
+  echo "verdict-expression fixture: $wf env gates=[$(echo "$wf_gates" | tr '\n' ' ' | sed 's/ $//')] all have literal branches in the verdict authority"
+done
+
 if [ "$fail" -ne 0 ]; then
   echo "FAIL: verdict-expression fixture detected non-conforming workflow expression(s)"
   exit 1
