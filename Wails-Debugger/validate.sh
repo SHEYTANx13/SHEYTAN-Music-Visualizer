@@ -118,7 +118,7 @@ if c.errors:
     sys.exit(1)
 print("ok: index.html tags balance")
 
-required_ids = ["topbar", "tabstrip", "error-banner", "error-dismiss", "workspace",
+required_ids = ["topbar", "tabstrip", "workspace",
                 "statusstrip", "status-message", "pane-home", "pane-studio",
                 "pane-songdna", "pane-export", "pane-downloads", "pane-diagnostics"]
 missing = [i for i in required_ids if ('id="%s"' % i) not in doc]

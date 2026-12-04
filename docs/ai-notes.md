@@ -1384,3 +1384,29 @@ Concise facts for the next agent; full details in `CHANGELOG.md` and
   introduce a second export argument source. The embedded asset manifest
   (frontend/wails/dist/embed.go HandledAssets + the count assertion in
   service_test.go) must list every new dist file.
+
+## Session record — run 47039864151 repair + creation workflow (2026-12-04)
+
+- Run #30 (the push of the previous candidate) failed in a NEW final-gate shape:
+  every build lane + collect-logs green, then final-verdict exit 127 — the job
+  invoked scripts/ci/final-verdict.sh WITHOUT a checkout. Fixture section 12 now
+  parses the workflow for the checkout-before-script shape; any future
+  "script-invoking job without checkout" fails locally.
+- The user's "still-present box" was the run-46792408706 banner compromise; the
+  exact task orders complete removal, so the element/CSS/logic are GONE (contract
+  test asserts absence). Do not reintroduce a strip under the topbar; error state
+  lives in the chip + status line + runtime log.
+- mediatools Snapshot.Runtime is identity-keyed (paths + manifest version) and
+  guarded by its own mutex — Snapshot can hold m.mu while probing ONCE per
+  identity change; keep new probes inside that cache contract or the bounded UI
+  tick re-executes binaries.
+- creation.json (app data dir) is the pre-generation setup authority; SetCreationConfig
+  is the only mutation path (creation.set command). buildExportRequest consumes the
+  SAVED setup only (CreationConfigured gate) — the untouched defaults never rewrite
+  export behavior.
+- mvplan.Plan.CreativeBrief/Plan.Bias travel with the plan document; the studio
+  applies the remark under the HELD studio lock in jobs.go (field read — the
+  locking accessor would self-deadlock; guarded by comment + TestCreationRemarkFeedsTheWorldPlan).
+- Portrait dimension convention: resolution class names the WIDTH for portrait
+  aspects (9:16 1080p = 1080x1920), the HEIGHT for landscape/square — keep the
+  Dimensions fixtures in sync when extending the catalog.

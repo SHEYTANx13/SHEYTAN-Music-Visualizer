@@ -82,6 +82,10 @@ type Snapshot struct {
 	Installed      *InstalledInfo `json:"installed,omitempty"`
 	LastError      string         `json:"lastError,omitempty"`
 	Pack           *PlatformPack  `json:"pack,omitempty"`
+	// Run-47039864151 (addendum §5): per-component installed-version
+	// evidence detected by EXECUTING the installed binaries. Present
+	// whenever an installation exists; nil while nothing is installed.
+	Runtime *RuntimePair `json:"runtime,omitempty"`
 }
 
 // Options configures a Manager (testing hooks are unexported fields).
@@ -110,6 +114,12 @@ type Manager struct {
 	progMu            sync.Mutex
 	downloaded, total int64
 	bps               float64
+
+	// Run-47039864151 (addendum §5): runtime version-evidence cache.
+	// Guarded by rtMu alone (see runtimeVersions).
+	rtMu       sync.Mutex
+	rtCache    RuntimePair
+	rtCacheKey string
 
 	subMu sync.Mutex
 	subs  []func(Snapshot)
@@ -194,6 +204,8 @@ func (m *Manager) Snapshot() Snapshot {
 	if s.State == StateReady || s.State == StateRepairNeeded || s.State == StateUpdateAvailable {
 		if installed, err := InspectInstalled(m.opts.DataRoot); err == nil {
 			s.Installed = installed
+			pair := m.runtimeVersions(installed)
+			s.Runtime = &pair
 		}
 	}
 	if m.pack.Version != "" {
@@ -201,6 +213,30 @@ func (m *Manager) Snapshot() Snapshot {
 		s.Pack = &p
 	}
 	return s
+}
+
+// runtimeVersions returns the per-binary runtime-version evidence
+// (addendum §5), cached until the installation identity (binary
+// paths + recorded manifest version) changes. It uses ONLY rtMu so it
+// can never deadlock against m.mu (Snapshot holds m.mu here). A stale
+// or cold cache triggers exactly one bounded re-probe — two fast
+// `-version` subprocesses — inside that snapshot call; every
+// subsequent poll (the UI polls on a bounded tick) is served from the
+// cache, so no bridge traffic ever re-executes a binary.
+func (m *Manager) runtimeVersions(info *InstalledInfo) RuntimePair {
+	key := fmt.Sprintf("%s|%s|%s", info.FFmpeg, info.FFprobe, info.Manifest.Version)
+	m.rtMu.Lock()
+	if m.rtCacheKey == key {
+		pair := m.rtCache
+		m.rtMu.Unlock()
+		return pair
+	}
+	m.rtMu.Unlock()
+	pair := RuntimeVersionsFor(info)
+	m.rtMu.Lock()
+	m.rtCache, m.rtCacheKey = pair, key
+	m.rtMu.Unlock()
+	return pair
 }
 
 // Subscribe registers a snapshot listener (called from the manager's

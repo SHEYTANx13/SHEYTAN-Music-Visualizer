@@ -12,14 +12,19 @@
  *                 web layer) + the real library snapshot;
  *   B Analyze   → the real Song DNA state from /api/songdna (analysis
  *                 starts with the import, nothing is re-triggered);
- *   C Design    → the real preset catalog from /api/presets applied
+ *   C Video setup → the PRE-GENERATION configuration (task addendum
+ *                 §6, run-47039864151): aspect, resolution, fps,
+ *                 video/audio quality and the creative remark through
+ *                 the canonical creation.set command; the saved setup
+ *                 pre-fills the canonical export form;
+ *   D Design    → the real preset catalog from /api/presets applied
  *                 through the same visualizer.preset.apply command;
- *   D Preview   → the same transport commands + the evidence canvas
+ *   E Preview   → the same transport commands + the evidence canvas
  *                 (canvas.js draws the same measured evidence here);
- *   E Export    → quick format controls that WRITE the canonical
+ *   F Export    → quick format controls that WRITE the canonical
  *                 Export-form selects (single source of truth) and
  *                 start the REAL export pipeline via exportpane.js;
- *   F Final     → the real finished-result metadata + the
+ *   G Final     → the real finished-result metadata + the
  *                 `export.open-folder` command (Go reveals the folder;
  *                 the web layer never learns the path).
  *
@@ -28,7 +33,7 @@
  */
 
 import { $, setText, renderKV, formatDuration, presetParamText } from "./dom.js";
-import { postCommand, setStatus } from "./api.js";
+import { fetchJSON, postCommand, setStatus, showAPIError } from "./api.js";
 import { runCommand } from "./commands.js";
 import { state } from "./state.js";
 import { activateTab } from "./tabs.js";
@@ -42,6 +47,78 @@ const ENGINE_BLOCKED_STATES = new Set([
 
 let presetCacheJSON = "";
 let wired = false;
+
+/* Run-47039864151 (task addendum §6): the pre-generation video setup
+ * state. Loaded once from /api/creation, refreshed after every save;
+ * the form never invents values and the derived output facts
+ * (dimensions, quality mapping, audio bitrate) come from Go. */
+let creationState = null;
+let creationFormDirty = false;
+
+async function refreshCreationState() {
+    try {
+        creationState = await fetchJSON("/api/creation");
+    } catch (err) {
+        creationState = null;
+        showAPIError(err.message);
+    }
+    return creationState;
+}
+
+/* prefillExportFromCreation writes the SAVED setup into the canonical
+ * export form (one source of truth preserved) and the workspace quick
+ * controls. When the derived dimensions do not match a canned option,
+ * the hidden "Custom (from video setup)" option carries the exact
+ * values — vertical/square/custom aspects export exactly as configured
+ * (addendum §6: no cropping, stretching or re-entry at export time). */
+function prefillExportFromCreation(dto) {
+    if (!dto || !dto.width || !dto.height) return;
+    const width = String(dto.width);
+    const height = String(dto.height);
+    const setSelect = (id, value) => {
+        const el = $(id);
+        if (!el) return false;
+        const match = Array.from(el.options).find((o) => o.value === value && o.id.indexOf("custom") === -1);
+        if (match) {
+            el.value = value;
+            return true;
+        }
+        const custom = el.querySelector("option[id*=custom]");
+        if (custom) {
+            custom.value = value;
+            if (id === "export-width" || id === "wf-export-width") {
+                custom.dataset.height = height;
+            }
+            custom.hidden = false;
+            el.value = value;
+            return true;
+        }
+        return false;
+    };
+    const okWidth = setSelect("export-width", width);
+    if (okWidth) setSelect("export-height", height);
+    setSelect("wf-export-width", width);
+    if (dto.config && dto.config.fps !== undefined) setSelect("export-fps", String(dto.config.fps));
+    if (dto.exportQuality) setSelect("export-quality", dto.exportQuality);
+}
+
+function collectCreationConfig() {
+    const aspect = $("creation-aspect");
+    const resolution = $("creation-resolution");
+    const fps = $("creation-fps");
+    const video = $("creation-video-quality");
+    const audio = $("creation-audio-quality");
+    const remark = $("creation-remark");
+    return {
+        aspect: aspect ? String(aspect.value) : "",
+        aspectCustom: aspect && aspect.value === "custom" ? String(($("creation-aspect-custom") || {}).value || "") : "",
+        resolution: resolution ? String(resolution.value) : "",
+        fps: fps ? Number(fps.value) : 0,
+        qualityPreset: video ? String(video.value) : "",
+        audioQuality: audio ? String(audio.value) : "",
+        remark: remark ? String(remark.value || "") : "",
+    };
+}
 
 export function wireHomeWorkflow() {
     if (wired) return;
@@ -93,6 +170,49 @@ export function wireHomeWorkflow() {
             }
         });
     }
+
+    /* Run-47039864151 (task addendum §6): the creation form wiring.
+     * The aspect custom field only shows for the custom choice; the
+     * form marks itself dirty so the periodic render never overwrites
+     * in-progress editing; Apply persists through the canonical
+     * creation.set command and refreshes the export prefill. */
+    const aspectSel = $("creation-aspect");
+    if (aspectSel) {
+        const syncCustomField = () => {
+            const field = $("creation-aspect-custom-field");
+            if (field) field.hidden = aspectSel.value !== "custom";
+        };
+        aspectSel.addEventListener("change", () => {
+            creationFormDirty = true;
+            syncCustomField();
+        });
+        syncCustomField();
+    }
+    for (const id of ["creation-aspect-custom", "creation-resolution", "creation-fps",
+        "creation-video-quality", "creation-audio-quality", "creation-remark"]) {
+        const el = $(id);
+        if (el) el.addEventListener("input", () => { creationFormDirty = true; });
+    }
+    const applyBtn = $("cmd-creation-apply");
+    if (applyBtn) {
+        applyBtn.addEventListener("click", async () => {
+            const cfg = collectCreationConfig();
+            try {
+                await postCommand("creation.set", cfg);
+                const dto = await refreshCreationState();
+                creationFormDirty = false;
+                renderCreation();
+                prefillExportFromCreation(dto);
+                setStatus(dto && dto.saved
+                    ? `video setup saved: ${dto.config.aspect} ${dto.width}x${dto.height} @ ${dto.config.fps} fps (${dto.exportQuality} video / ${dto.audioBitrate} audio) — export form pre-filled`
+                    : "video setup saved");
+            } catch (err) {
+                showAPIError(err.message);
+                setStatus(`video setup rejected: ${err.message}`);
+            }
+        });
+    }
+    refreshCreationState().then(() => renderCreation());
 }
 
 /* renderHomeWorkflow refreshes every workflow surface from the REAL
@@ -101,6 +221,7 @@ export function wireHomeWorkflow() {
 export function renderHomeWorkflow() {
     renderImport();
     renderAnalyze();
+    renderCreation();
     renderDesign();
     renderPreview();
     renderExport();
@@ -165,6 +286,42 @@ function renderAnalyze() {
         rows.push(["Analysis", "unavailable (the Song DNA surface is unreachable)"]);
     }
     renderKV($("wf-analyze-kv"), rows);
+}
+
+/* renderCreation reflects the SAVED setup in the chip/summary and
+ * fills the form fields only while the user is not editing (the form
+ * never fights an in-progress input). The derived output facts come
+ * from Go (/api/creation): width/height, quality mapping, bitrate. */
+function renderCreation() {
+    const chip = $("wf-creation-chip");
+    const summary = $("creation-summary");
+    if (!creationState) {
+        if (chip) chip.textContent = "unknown";
+        return;
+    }
+    const cfg = creationState.config || {};
+    if (chip) {
+        chip.textContent = creationState.saved
+            ? `${cfg.aspect} ${creationState.width}x${creationState.height} @ ${cfg.fps} fps`
+            : "defaults (not saved yet)";
+    }
+    if (!creationFormDirty) {
+        const setVal = (id, v) => { const el = $(id); if (el && v !== undefined && v !== null) el.value = String(v); };
+        setVal("creation-aspect", cfg.aspect);
+        setVal("creation-aspect-custom", cfg.aspectCustom);
+        const field = $("creation-aspect-custom-field");
+        if (field) field.hidden = cfg.aspect !== "custom";
+        setVal("creation-resolution", cfg.resolution);
+        setVal("creation-fps", cfg.fps);
+        setVal("creation-video-quality", cfg.videoQuality);
+        setVal("creation-audio-quality", cfg.audioQuality);
+        setVal("creation-remark", cfg.remark || "");
+    }
+    if (summary) {
+        summary.textContent = creationState.saved
+            ? `saved — exports default to ${creationState.width}x${creationState.height} @ ${cfg.fps} fps, ${creationState.exportQuality} video, ${creationState.audioBitrate} audio${creationState.worldPlanApplied ? "; the remark feeds the generated world plan" : ""}`
+            : "choose the video's creative and output setup before rendering; the export form pre-fills from this";
+    }
 }
 
 function renderDesign() {

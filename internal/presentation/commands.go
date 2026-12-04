@@ -62,6 +62,14 @@ const (
 	CmdCopyToClipboard      CommandID = "clipboard.copy"
 	CmdQuit                 CommandID = "app.quit"
 	CmdAbout                CommandID = "app.about"
+
+	// Run-47039864151 (task addendum §6): save the PRE-GENERATION video
+	// setup — aspect ratio, resolution, frame rate, video quality,
+	// audio quality and the multiline creative remark. The remark is
+	// real generation input (parsed onto the world plan); the saved
+	// setup pre-fills the canonical export form so the export
+	// interface stays final review only.
+	CmdCreationSet CommandID = "creation.set"
 )
 
 // Shortcut is a desktop keyboard binding for one command. Platforms
@@ -101,7 +109,8 @@ func ValidateCommand(id CommandID) error {
 		CmdPanelCollapse, CmdPanelRestore, CmdLayoutReset,
 		CmdMediaToolsInstall, CmdMediaToolsOpen, CmdAnalyzePath,
 		CmdHelpOpen, CmdLogsReveal, CmdDiagnosticsExport, CmdCopyToClipboard, CmdQuit, CmdAbout,
-		CmdAssetImport, CmdAssetDelete, CmdAssetBackgroundSet, CmdAssetBackgroundClear:
+		CmdAssetImport, CmdAssetDelete, CmdAssetBackgroundSet, CmdAssetBackgroundClear,
+		CmdCreationSet:
 		return nil
 	}
 	return fmt.Errorf("presentation: unknown command %q", id)

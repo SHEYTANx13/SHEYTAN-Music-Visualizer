@@ -7,7 +7,7 @@
  * refresh the visible state after a successful run.
  */
 
-import { dismissAPIError, postCommand, showAPIError, setStatus } from "./api.js";
+import { postCommand, showAPIError, setStatus } from "./api.js";
 import { $, setText } from "./dom.js";
 import { state } from "./state.js";
 import { loadLibrary, loadSettings, loadTransport, setIntensityChangeHandler, setPresetApplyHandler } from "./loaders.js";
@@ -125,20 +125,11 @@ export function wireButtons() {
     }
     const probe = $("network-probe");
     if (probe) probe.addEventListener("click", () => probeNetwork());
-    /* Run 46691002667 task 2: the Retry button is gone. The banner
-     * carries a dismiss control; the bounded recovery loop retries
-     * automatically without navigating the user anywhere. */
-    const dismiss = $("error-dismiss");
-    if (dismiss) {
-        dismiss.addEventListener("click", () => {
-            /* Run-46792408706 UI-box repair: the dismissal STICKS —
-             * api.js pins the dismissed message so the bounded
-             * recovery loop cannot resurrect the identical error;
-             * a different message or a recovered API re-arms the
-             * banner. The topbar chip keeps the honest live state. */
-            dismissAPIError();
-        });
-    }
+    /* Run-47039864151 UI repair (addendum §4): the banner dismiss wiring
+     * is gone with the banner itself — there is no #error-dismiss
+     * element below the top navigation bar any more. The bounded
+     * recovery loop in boot.js keeps retrying automatically; the
+     * topbar chip and the status line carry the honest state. */
     const dnaCreate = $("cmd-dna-create-video");
     if (dnaCreate) {
         dnaCreate.addEventListener("click", async () => {

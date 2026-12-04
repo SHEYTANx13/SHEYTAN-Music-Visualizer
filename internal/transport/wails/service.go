@@ -134,6 +134,7 @@ var dispatchedCommands = []presentation.CommandID{
 	presentation.CmdAssetDelete,
 	presentation.CmdAssetBackgroundSet,
 	presentation.CmdAssetBackgroundClear,
+	presentation.CmdCreationSet,
 	presentation.CmdQuit,
 }
 
@@ -636,6 +637,14 @@ type commandArgs struct {
 	Preview      *float64 `json:"preview"`
 	// ID is the user-asset ID for the asset commands (run 46188188887).
 	ID string `json:"id"`
+	// Run-47039864151 (task addendum §6): the creation.setup arguments.
+	// AudioBitrate-style values arrive as the audioQuality choice; the
+	// bitrate mapping stays a Go-side decision (never trusted input).
+	Aspect       string `json:"aspect"`
+	AspectCustom string `json:"aspectCustom"`
+	Resolution   string `json:"resolution"`
+	AudioQuality string `json:"audioQuality"`
+	Remark       string `json:"remark"`
 }
 
 // parseCommandArgs decodes the JSON argument object. An empty payload
@@ -849,6 +858,8 @@ func (s *SheytanService) runCommandDispatch(id string, argsJSON string) error {
 		return s.runAssetBackgroundSet(cmd, args.ID)
 	case presentation.CmdAssetBackgroundClear:
 		return s.runAssetBackgroundClear()
+	case presentation.CmdCreationSet:
+		return s.runCreationSet(cmd, args)
 	case presentation.CmdQuit:
 		s.mu.Lock()
 		quit := s.quit
@@ -997,6 +1008,14 @@ func NewAssetHandler(svc *SheytanService) http.Handler {
 	// real states for the pinned FFmpeg/FFprobe update.
 	get("/api/mediatools", func(w http.ResponseWriter, _ *http.Request) error {
 		writeJSON(w, http.StatusOK, svc.GetMediaToolsStatus())
+		return nil
+	})
+	// Run-47039864151 (task addendum §6): the pre-generation video setup
+	// state (aspect/resolution/fps/qualities/remark) for the creation
+	// workflow UI. Mutations go through the creation.set command so the
+	// command catalog, validation and logging stay canonical.
+	get("/api/creation", func(w http.ResponseWriter, _ *http.Request) error {
+		writeJSON(w, http.StatusOK, svc.GetCreationState())
 		return nil
 	})
 	api.HandleFunc("POST /api/mediatools/check", func(w http.ResponseWriter, _ *http.Request) {

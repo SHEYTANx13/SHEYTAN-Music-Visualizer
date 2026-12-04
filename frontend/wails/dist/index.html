@@ -45,15 +45,14 @@
              states for unavailable destinations). -->
     </nav>
 
-    <!-- Run 46691002667 task 2: the persistent Retry button is
-         REMOVED. The banner stays an honest, passive alert (the
-         bounded recovery loop in boot.js already retries in the
-         background and the active tab is preserved); the user can
-         dismiss the notice without being redirected anywhere. -->
-    <div id="error-banner" class="error-banner" hidden role="alert">
-        <span id="error-banner-text"></span>
-        <button type="button" id="error-dismiss" class="error-banner-dismiss" aria-label="Dismiss notice">&times;</button>
-    </div>
+    <!-- Run-47039864151 UI repair (addendum §4): the persistent box
+         immediately below the top navigation bar is REMOVED COMPLETELY —
+         the element, its CSS, its dismiss logic and the reserved space
+         are gone from the source, not merely hidden. API health and
+         errors stay visible through the honest surfaces that live
+         INSIDE the top navigation bar (the api-state chip and the
+         status line) and through the runtime log; boot.js's bounded
+         recovery loop keeps retrying in the background. -->
 
     <main id="workspace" class="workspace workspace-root">
 
@@ -94,9 +93,84 @@
             </div>
 
             <!-- C. Design -->
+            <!-- C. Video setup (task addendum §6, run-47039864151): the creation
+                 configuration happens BEFORE generation — aspect ratio, resolution,
+                 frame rate, video/audio quality and the multiline creative remark.
+                 The saved setup pre-fills the canonical export form, so the Export
+                 step stays final review + destination only. The remark is REAL
+                 generation input (parsed onto the world plan and the render
+                 defaults in Go), never unused metadata. -->
+            <div class="wf-section" id="wf-creation">
+                <div class="wf-head">
+                    <span class="wf-step">3</span><h3>Video setup</h3>
+                    <span id="wf-creation-chip" class="status-chip" role="status" aria-live="polite">defaults</span>
+                </div>
+                <div class="wf-body">
+                    <div class="export-form">
+                        <div class="export-field">
+                            <label for="creation-aspect">Aspect ratio</label>
+                            <select id="creation-aspect">
+                                <option value="16:9" selected>16:9 (landscape)</option>
+                                <option value="9:16">9:16 (vertical)</option>
+                                <option value="1:1">1:1 (square)</option>
+                                <option value="4:5">4:5 (portrait)</option>
+                                <option value="custom">Custom&hellip;</option>
+                            </select>
+                        </div>
+                        <div class="export-field" id="creation-aspect-custom-field" hidden>
+                            <label for="creation-aspect-custom">Custom aspect (W:H)</label>
+                            <input type="text" id="creation-aspect-custom" placeholder="21:9" inputmode="numeric" autocomplete="off">
+                        </div>
+                        <div class="export-field">
+                            <label for="creation-resolution">Resolution</label>
+                            <select id="creation-resolution">
+                                <option value="480p">480p</option>
+                                <option value="720p">720p HD</option>
+                                <option value="1080p" selected>1080p Full HD</option>
+                                <option value="1440p">1440p QHD</option>
+                                <option value="4k">4K UHD</option>
+                            </select>
+                        </div>
+                        <div class="export-field">
+                            <label for="creation-fps">Frame rate</label>
+                            <select id="creation-fps">
+                                <option value="24">24 fps</option>
+                                <option value="30" selected>30 fps</option>
+                                <option value="60">60 fps</option>
+                            </select>
+                        </div>
+                        <div class="export-field">
+                            <label for="creation-video-quality">Video quality</label>
+                            <select id="creation-video-quality">
+                                <option value="standard">Standard</option>
+                                <option value="high" selected>High</option>
+                                <option value="maximum">Maximum</option>
+                            </select>
+                        </div>
+                        <div class="export-field">
+                            <label for="creation-audio-quality">Audio quality</label>
+                            <select id="creation-audio-quality">
+                                <option value="standard">Standard (128 kbit/s AAC)</option>
+                                <option value="high" selected>High (192 kbit/s AAC)</option>
+                                <option value="maximum">Maximum (320 kbit/s AAC)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="creation-remark-field">
+                        <label for="creation-remark">Remark on the video (creative direction)</label>
+                        <textarea id="creation-remark" rows="4" placeholder="Describe the atmosphere, visual direction, colors, themes, environments, storytelling &mdash; e.g. calm ocean night with slow drifting waves, or energetic neon-city drives."></textarea>
+                        <p class="note" id="creation-remark-note">The remark is real generation input: the matched direction (theme, mood, energy) is applied to the generated world plan and &mdash; until you customize templates yourself &mdash; to the render defaults. Audio quality picks the AAC encode bitrate; it never upsamples the source.</p>
+                    </div>
+                    <div class="export-actions">
+                        <button type="button" id="cmd-creation-apply" class="btn btn-primary">Save video setup</button>
+                        <span class="note" id="creation-summary"></span>
+                    </div>
+                </div>
+            </div>
+
             <div class="wf-section" id="wf-design">
                 <div class="wf-head">
-                    <span class="wf-step">3</span><h3>Design</h3>
+                    <span class="wf-step">4</span><h3>Design</h3>
                     <span id="wf-design-chip" class="status-chip" role="status" aria-live="polite">defaults</span>
                 </div>
                 <div class="wf-body">
@@ -108,7 +182,7 @@
             <!-- D. Preview -->
             <div class="wf-section" id="wf-preview">
                 <div class="wf-head">
-                    <span class="wf-step">4</span><h3>Preview</h3>
+                    <span class="wf-step">5</span><h3>Preview</h3>
                     <span id="wf-transport-chip" class="status-chip" role="status" aria-live="polite">unknown</span>
                 </div>
                 <div class="wf-body">
@@ -137,7 +211,7 @@
             <!-- E. Export -->
             <div class="wf-section" id="wf-export">
                 <div class="wf-head">
-                    <span class="wf-step">5</span><h3>Export</h3>
+                    <span class="wf-step">6</span><h3>Export</h3>
                     <span id="wf-export-chip" class="status-chip" data-state="idle" role="status" aria-live="polite">idle</span>
                 </div>
                 <div class="wf-body">
@@ -150,6 +224,7 @@
                                 <option value="1920" selected data-height="1080">1920 &times; 1080 (Full HD)</option>
                                 <option value="2560" data-height="1440">2560 &times; 1440 (QHD)</option>
                                 <option value="3840" data-height="2160">3840 &times; 2160 (4K UHD)</option>
+                                <option value="1920" data-height="1080" id="wf-export-width-custom" hidden>Custom (from video setup)</option>
                             </select>
                         </div>
                         <div class="export-field">
@@ -188,7 +263,7 @@
             <!-- F. Final video -->
             <div class="wf-section" id="wf-final">
                 <div class="wf-head">
-                    <span class="wf-step">6</span><h3>Final video</h3>
+                    <span class="wf-step">7</span><h3>Final video</h3>
                     <span id="wf-final-chip" class="status-chip" role="status" aria-live="polite">none yet</span>
                 </div>
                 <div class="wf-body">
@@ -410,6 +485,7 @@
                         <option value="1920" selected data-height="1080">1920 &times; 1080 (Full HD)</option>
                         <option value="2560" data-height="1440">2560 &times; 1440 (QHD)</option>
                         <option value="3840" data-height="2160">3840 &times; 2160 (4K UHD)</option>
+                        <option value="1920" data-height="1080" id="export-width-custom" hidden>Custom (from video setup)</option>
                     </select>
                 </div>
                 <div class="export-field">
@@ -419,6 +495,7 @@
                         <option value="1080" selected>1080</option>
                         <option value="1440">1440</option>
                         <option value="2160">2160</option>
+                        <option value="1080" id="export-height-custom" hidden>Custom (from video setup)</option>
                     </select>
                 </div>
                 <div class="export-field">
@@ -521,6 +598,40 @@
                     </dl>
                 </div>
                 <p class="note" id="mediatools-detail"></p>
+                <!-- Run-47039864151 (addendum §5): the update situation must be
+                     immediately understandable — the ACTUAL installed version per
+                     component, detected by executing the installed binaries; the
+                     available version from the trusted pinned release metadata;
+                     the compressed download size; and the resulting status
+                     (installed / up-to-date / update available / unavailable /
+                     error). Never a generic "Update available" message. -->
+                <table class="update-table" id="mediatools-updates" hidden>
+                    <thead>
+                        <tr>
+                            <th scope="col">Component</th>
+                            <th scope="col">Installed (executed binary)</th>
+                            <th scope="col">Available (pinned pack)</th>
+                            <th scope="col">Download size</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <th scope="row">FFmpeg</th>
+                            <td id="mediatools-ffmpeg-installed">&mdash;</td>
+                            <td id="mediatools-ffmpeg-available">&mdash;</td>
+                            <td id="mediatools-ffmpeg-size">&mdash;</td>
+                            <td id="mediatools-ffmpeg-status">&mdash;</td>
+                        </tr>
+                        <tr>
+                            <th scope="row">FFprobe</th>
+                            <td id="mediatools-ffprobe-installed">&mdash;</td>
+                            <td id="mediatools-ffprobe-available">&mdash;</td>
+                            <td id="mediatools-ffprobe-size">&mdash;</td>
+                            <td id="mediatools-ffprobe-status">&mdash;</td>
+                        </tr>
+                    </tbody>
+                </table>
                 <div class="download-actions">
                     <button type="button" id="mediatools-check" class="btn">Check for update</button>
                     <button type="button" id="mediatools-install" class="btn btn-primary">Download and install</button>

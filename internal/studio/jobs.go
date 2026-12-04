@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/audio"
@@ -254,6 +255,17 @@ func (s *Studio) runAnalysisJob(ctx context.Context, h *jobs.JobHandle) {
 	// that honestly rather than building a world without measurements).
 	if full != nil {
 		if plan, perr := mvplan.Build(dna, full); perr == nil {
+			// Run-47039864151 (task addendum §6): the creation remark is
+			// REAL generation input — the parsed creative brief lands on
+			// the fresh plan BEFORE it is persisted, so the saved plan
+			// document (and every consumer) carries the user's
+			// direction. An unusable remark degrades to an honest note
+			// on the plan, never a silent drop.
+			if strings.TrimSpace(s.creation.Remark) != "" {
+				if berr := plan.ApplyCreativeBrief(s.creation.Remark); berr != nil {
+					plan.Notes = append(plan.Notes, "creative brief not applied: "+berr.Error())
+				}
+			}
 			s.worldPlan = plan
 		} else {
 			s.worldPlan = nil

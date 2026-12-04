@@ -128,6 +128,40 @@ else
   fail=1
 fi
 
+# 12. Run-47039864151 hosted-shape regression: the workflow's
+#     final-verdict job must CHECK OUT the repository BEFORE the step
+#     that invokes this script. Run 47039864151 failed in exactly the
+#     missing-checkout shape: every build lane and the collector were
+#     green, then `bash scripts/ci/final-verdict.sh` exited 127 on the
+#     fresh hosted runner ("command not found" — no repository files in
+#     the workspace), the verdict went red, and publish-products was
+#     skipped. The fixture parses the workflow textually (no expression
+#     evaluation) and asserts the checkout precedes the script step, so
+#     this defect class is locally testable from now on.
+ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+WORKFLOW="$ROOT/.github/workflows/build.yml"
+checks=$((checks + 1))
+if [ ! -f "$WORKFLOW" ]; then
+  echo "FAIL: workflow not found at $WORKFLOW"
+  fail=1
+else
+  job_block="$(awk '/^  final-verdict:/{flag=1; next} flag && /^  publish-products:/{exit} flag' "$WORKFLOW")"
+  script_line="$(printf '%s\n' "$job_block" | grep -n 'run: bash scripts/ci/final-verdict.sh' | head -1 | cut -d: -f1)"
+  checkout_line="$(printf '%s\n' "$job_block" | grep -n 'uses: actions/checkout@' | head -1 | cut -d: -f1)"
+  if [ -z "$script_line" ]; then
+    echo "FAIL: the final-verdict job no longer invokes scripts/ci/final-verdict.sh (fixture contract drifted)"
+    fail=1
+  elif [ -z "$checkout_line" ]; then
+    echo "FAIL: run-47039864151 regression — the final-verdict job invokes the verdict script WITHOUT a repository checkout (the hosted exit-127 shape)"
+    fail=1
+  elif [ "$checkout_line" -ge "$script_line" ]; then
+    echo "FAIL: the final-verdict checkout must run BEFORE the verdict script step"
+    fail=1
+  else
+    echo "ok: final-verdict job checks out the repository before invoking the verdict script (run-47039864151 regression guarded)"
+  fi
+fi
+
 echo "final-verdict matrix: $checks checks run"
 if [ "$fail" -ne 0 ]; then
   echo "FAIL: final-verdict matrix fixtures detected a broken verdict authority"

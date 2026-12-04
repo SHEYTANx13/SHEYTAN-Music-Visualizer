@@ -167,6 +167,15 @@ type Plan struct {
 	LongAudio        LongAudioPolicy `json:"longAudio"`
 	Notes            []string        `json:"notes,omitempty"`
 	GeneratedUTC     string          `json:"generatedUtc"`
+
+	// Run-47039864151 (task addendum §6, setting 6): the user's
+	// multiline creative remark is REAL generation input. It is parsed
+	// by ApplyCreativeBrief into a deterministic bias set and recorded
+	// here (nil Bias = no brief applied — the DNA-derived defaults
+	// rule unchanged). The remark travels with the plan document so
+	// every downstream consumer sees the same interpretation.
+	CreativeBrief string `json:"creativeBrief,omitempty"`
+	Bias          *Bias  `json:"bias,omitempty"`
 }
 
 // Build derives the world plan for one track. analysis may carry nil

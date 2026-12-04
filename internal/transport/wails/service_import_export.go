@@ -123,6 +123,12 @@ func (s *SheytanService) buildExportRequest(cmd presentation.CommandID, args com
 		return 0, 0, 0, 0, 0, 0, "", "", argsError(cmd, "preview must be >= 0 (0 = no preview bound), got %g", previewSecs)
 	}
 	videoCodec, quality = args.VideoCodec, args.QualityPreset
+	// Run-47039864151 (task addendum §6): a SAVED creation setup
+	// supplies the export quality default; an explicit form value
+	// always wins. The unconfigured defaults never rewrite behavior.
+	if quality == "" && s.studio.CreationConfigured() {
+		quality = s.studio.CreationConfig().QualityPreset()
+	}
 	return width, height, fps, trimStart, trimDur, previewSecs, videoCodec, quality, nil
 }
 
@@ -165,6 +171,7 @@ func (s *SheytanService) runExportStart(cmd presentation.CommandID, args command
 		FPS:           fps,
 		VideoCodec:    videoCodec,
 		QualityPreset: quality,
+		AudioBitrate:  s.exportAudioBitrate(), // addendum §6.5: from the saved creation audio quality ("" = pipeline default)
 		TrimStart:     trimStart,
 		TrimDuration:  trimDur,
 		SubtitlePath:  s.exportSubtitlePath(),
@@ -233,6 +240,7 @@ func (s *SheytanService) runExportPreview(cmd presentation.CommandID, args comma
 		FPS:            fps,
 		VideoCodec:     videoCodec,
 		QualityPreset:  quality,
+		AudioBitrate:   s.exportAudioBitrate(), // addendum §6.5: from the saved creation audio quality
 		TrimStart:      trimStart,
 		TrimDuration:   trimDur,
 		PreviewSeconds: previewSecs,

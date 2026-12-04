@@ -59,6 +59,10 @@ const (
 	EventProjectSaved
 	EventProjectLoaded
 	EventProjectFailed
+	// Run-47039864151 (task addendum §6): the pre-generation video setup
+	// (aspect/resolution/fps/quality/remark) was saved. Appended last so
+	// the iota values of every earlier kind stay unchanged.
+	EventCreationConfigured
 )
 
 // Event is a UI-bound notification.
@@ -94,6 +98,16 @@ type Studio struct {
 	// per track fingerprint, overwritten on rebuild (bounded).
 	worldPlanPath string
 	vizConfig     visualizer.Config
+	// creation is the pre-generation video specification (task
+	// addendum §6, run-47039864151): aspect/resolution/fps/qualities
+	// + the creative remark. Defaults before the first explicit set;
+	// persisted to creation.json in the app data dir.
+	creation CreationConfig
+	// creationSaved records that a creation configuration was
+	// explicitly saved (or loaded from a saved file) at least once —
+	// only then may it influence export defaults (the unconfigured
+	// defaults never silently rewrite export behavior).
+	creationSaved bool
 	transport     *playback.Transport
 
 	// Audio output opens lazily on the first Play and is published
@@ -194,6 +208,10 @@ func New() (*Studio, error) {
 	// enumeration. DeviceReal() stays false until a device is proven —
 	// an uninitialized state is never reported as real.
 	s.vizConfig = defaultConfig()
+	// Run-47039864151 (task addendum §6): adopt the saved creation
+	// configuration when one exists (non-fatal, honestly logged
+	// degradation to defaults — never a broken launch).
+	s.loadCreationConfig()
 	return s, nil
 }
 

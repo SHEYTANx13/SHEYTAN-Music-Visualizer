@@ -1997,6 +1997,21 @@ jobs:
       # literal env mapping (no dynamic needs[<var>] indexing — the
       # run-43612608237 defect stays impossible; enforced by
       # scripts/ci/tests/test-verdict-expression.sh).
+      # Run-47039864151 repair: the verdict step below invokes the
+      # repository script scripts/ci/final-verdict.sh. This job has NO
+      # other source of the tree: without a checkout the fresh hosted
+      # runner has no repository files and `bash scripts/ci/final-verdict.sh`
+      # exits 127 ("command not found") — run 47039864151 failed exactly
+      # this way while every upstream gate and the collector were green.
+      # The pinned SHA is the same one every other job in this workflow
+      # uses; persist-credentials stays off (the verdict needs no token).
+      # Regression fixture: scripts/ci/tests/test-final-verdict-matrix.sh
+      # section 12 asserts this checkout exists BEFORE the script step.
+      - name: Checkout (verdict script source)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Fail closed unless every required gate succeeded
         env:
           RESULT_BUILD_WINDOWS: ${{ needs.build-windows.result }}

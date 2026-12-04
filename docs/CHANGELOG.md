@@ -1,5 +1,56 @@
 # Changelog
 
+## Run 47039864151 repair + creation workflow run — final-verdict job fixed (missing checkout → hosted exit 127), the persistent top box removed completely, FFmpeg/FFprobe installed-vs-available per-component update display, pre-generation video setup (aspect/resolution/FPS/quality/remark) with the remark as real generation input (2026-12-04)
+
+- **Final CI gate (addendum §3)**: run 47039864151 (run #30, the push of the previous
+  candidate `a4f5947`) failed with EVERY build lane and collect-logs GREEN: the
+  final-verdict job's only step ran `bash scripts/ci/final-verdict.sh` but the job
+  never checked out the repository — exit 127 ("command not found") on the fresh
+  runner, verdict red, publish-products skipped, so NO products were published at
+  all. Fixed: the job checks out (same pinned SHA as the other jobs,
+  persist-credentials off) BEFORE the verdict step. NEW hosted-shape regression in
+  `test-final-verdict-matrix.sh` (section 12): the fixture parses the workflow and
+  fails unless the checkout precedes the script invocation — the exact run-47039864151
+  shape is now locally testable (negative control proves the old shape fails).
+  The verdict authority, its 33-check matrix and the no-optional-gates policy are
+  unchanged; no gate weakened.
+- **UI box removed completely (addendum §4)**: the error banner element below the
+  top navigation bar (the run-46792408706 compromise) is DELETED from the source —
+  element, CSS rules, dismiss logic, `dismissAPIError`, reserved space. Error state
+  stays visible through surfaces INSIDE the nav (the api-state chip + the status
+  line) and the runtime-log pipeline; the boot recovery loop is unchanged. The
+  contract test now asserts the REMOVAL (no residue in the embedded dist) plus the
+  surviving honest surfaces.
+- **FFmpeg/FFprobe update display (addendum §5)**: `Snapshot.Runtime` now carries
+  per-component installed versions detected by EXECUTING the installed binaries
+  (`ffmpeg -version` / `ffprobe -version`, hardened process contract, identity-keyed
+  cache so no per-poll re-exec). The Downloads pane renders a per-component table —
+  Installed (executed binary) vs Available (pinned pack) vs compressed download size
+  vs status (installed / up-to-date / update available / not installed / repair
+  needed / unavailable / error) — never a generic "Update available". A binary that
+  fails to run reports the honest per-component error. Digest verification, atomic
+  replacement and rollback (already present) unchanged.
+- **Pre-generation video setup (addendum §6)**: NEW creation workflow — aspect
+  (16:9 / 9:16 / 1:1 / 4:5 / custom W:H), resolution class (480p…4K), FPS
+  (24/30/60), video quality (standard/high/maximum), audio quality (128/192/320
+  kbit/s AAC) and the multiline creative remark, configured in the new "Video
+  setup" section (workflow step 3) BEFORE generation, persisted atomically to
+  `creation.json`, reloaded at startup, validated exhaustively in Go. Dimensions
+  follow the industry convention (landscape class = height, portrait class =
+  width) so nothing is cropped or stretched; the saved setup pre-fills the
+  canonical export form (a hidden custom option carries exact vertical/square
+  dimensions) so the Export step stays final review only. The saved audio quality
+  drives the export AAC bitrate and the video quality the CRF preset default —
+  explicit export-form values always win.
+- **The remark is real generation input (addendum §6.6)**: `mvplan.ParseCreativeBrief`
+  parses the remark into a deterministic bias set (theme, mood, pulse/density/
+  smoothing biases); the fresh world plan carries the remark verbatim + the parsed
+  bias + an application note; until the user hand-customizes templates, the biases
+  also move the visualizer render defaults (clamped). Unmatched wording changes
+  nothing — no invented effects.
+- **Docs**: traceability rows CI-47…MV-51; ai-notes session record added. No
+  dependency changes (go.mod untouched; Wails v3.1.0 pinned).
+
 ## Run 46792408706 repair run — final CI gate fixed (publication artifact-name contract + publisher bootstrap), runtime logging completed (std log, Wails, jobs panics, early frontend capture), Go-Debugger/ + Wails-Debugger/ toolkits, FFmpeg release-asset redirect repaired, error-banner dismissal made real, unified Home production workspace (2026-12-02)
 
 - **Final CI gate (mission §3)**: run 46792408706 ended RED although every

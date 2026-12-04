@@ -17,6 +17,69 @@ const MEDIA_ACTIVE_STATES = new Set([
     "downloading", "verifying", "installing",
 ]);
 
+/* Run-47039864151 (addendum §5): per-component update status wording.
+ * The status is derived from the REAL manager state plus the
+ * executed-binary evidence — never a generic "Update available". A
+ * component whose binary could not be executed reports the honest
+ * "error" status even when the pack-level state looks healthy. */
+function updateStatusFor(snap, componentError) {
+    if (componentError) return "error";
+    const st = String(snap.state || "");
+    switch (st) {
+        case "ready": {
+            const inst = snap.installed && snap.installed.manifest ? String(snap.installed.manifest.version || "") : "";
+            const avail = snap.pack && snap.pack.version ? String(snap.pack.version) : "";
+            if (inst && avail && inst !== avail) return "update available (run Check for update)";
+            return "up-to-date";
+        }
+        case "update-available":
+            return "update available";
+        case "not-installed":
+            return "not installed";
+        case "downloading":
+        case "verifying":
+        case "installing":
+            return "updating";
+        case "repair-needed":
+            return "repair needed";
+        case "failed":
+            return "error";
+        case "unsupported-platform":
+            return "unavailable";
+        default:
+            return st ? st.replace(/-/g, " ") : "unknown";
+    }
+}
+
+/* Run-47039864151 (addendum §5): the per-component update table —
+ * installed version (executed binary), available version (trusted
+ * pinned metadata), the actual compressed download size and the
+ * resulting status. Data comes straight from the Go manager snapshot
+ * (snap.runtime is produced by executing ffmpeg/ffprobe -version);
+ * the UI invents nothing. */
+export function renderUpdateTable(snap) {
+    const table = $("mediatools-updates");
+    if (!table) return;
+    const pack = snap.pack || null;
+    const show = Boolean(pack);
+    table.hidden = !show;
+    if (!show) return;
+    const avail = pack.version ? String(pack.version) : "unknown";
+    const size = pack.sizeBytes ? fmtBytes(Number(pack.sizeBytes)) : "unknown";
+    const rt = snap.runtime || null;
+    const ff = rt ? rt.ffmpeg : null;
+    const fp = rt ? rt.ffprobe : null;
+    const compInstalled = (c) => (c && c.detected ? String(c.detected) : (c && c.error ? "not detected" : "\u2014"));
+    setText($("mediatools-ffmpeg-installed"), compInstalled(ff));
+    setText($("mediatools-ffmpeg-available"), avail);
+    setText($("mediatools-ffmpeg-size"), size);
+    setText($("mediatools-ffmpeg-status"), updateStatusFor(snap, Boolean(ff && ff.error)));
+    setText($("mediatools-ffprobe-installed"), compInstalled(fp));
+    setText($("mediatools-ffprobe-available"), avail);
+    setText($("mediatools-ffprobe-size"), size);
+    setText($("mediatools-ffprobe-status"), updateStatusFor(snap, Boolean(fp && fp.error)));
+}
+
 export function renderMediaTools(snap) {
     const stateEl = $("mediatools-state");
     const stageEl = $("mediatools-stage");
@@ -59,6 +122,7 @@ export function renderMediaTools(snap) {
     }
 
     setText(detailEl, snap.lastError ? "error: " + snap.lastError : (snap.detail || ""));
+    renderUpdateTable(snap);
 
     if (checkBtn) checkBtn.disabled = active;
     if (installBtn) installBtn.disabled = active
@@ -87,6 +151,13 @@ export function renderRequirementsMirror(snap) {
         ["Pinned pack", snap.pack && snap.pack.version ? String(snap.pack.version) : (snap.pack ? "pinned" : "unknown")],
         ["Pinned size", snap.pack && snap.pack.sizeBytes ? fmtBytes(Number(snap.pack.sizeBytes)) : "unknown"],
     ];
+    // Run-47039864151 (addendum §5): the mirror carries the SAME
+    // executed-binary evidence as the downloads pane (one snapshot, one
+    // source of truth).
+    if (snap.runtime) {
+        rows.push(["FFmpeg (executed)", snap.runtime.ffmpeg && snap.runtime.ffmpeg.detected ? String(snap.runtime.ffmpeg.detected) : "not detected"]);
+        rows.push(["FFprobe (executed)", snap.runtime.ffprobe && snap.runtime.ffprobe.detected ? String(snap.runtime.ffprobe.detected) : "not detected"]);
+    }
     if (snap.state === "downloading" && Number(snap.totalBytes) > 0) {
         rows.push(["Progress", fmtBytes(Number(snap.downloadedBytes)) + " / " + fmtBytes(Number(snap.totalBytes))]);
     }

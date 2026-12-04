@@ -91,41 +91,45 @@
     background: var(--c-surface-deepCharcoal);
 }
 
-.error-banner {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 0 16px;
-    padding: 10px 14px;
-    border: 1px solid var(--c-status-error);
-    border-radius: var(--radius-md);
-    background: var(--c-surface-volcanic);
-    color: var(--c-status-error);
-}
-
-.error-banner button {
-    margin-left: auto;
-}
-
-/* Run 46691002667 task 2: the dismiss control replaces the old
- * persistent Retry button. Touch-first baseline holds (min 44px). */
-.error-banner-dismiss {
-    min-width: 44px;
-    min-height: 44px;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font-size: 1.25rem;
-    line-height: 1;
-    cursor: pointer;
-    border-radius: var(--radius-md);
-}
-
-.error-banner-dismiss:hover { filter: brightness(1.2); }
+/* Run-47039864151 UI repair (addendum §4): the banner strip rules were
+ * deleted together with the element itself — no box, no reserved
+ * space, no dead CSS. Error state lives in the topbar chip
+ * (.api-state-error inside the topbar) and the status line. */
 
 /* Run 46691002667 task 1: severity-highlighted log tail lines. */
 #logtail-view .logline-error { color: var(--c-status-error); font-weight: 600; }
 #logtail-view .logline-warn { color: var(--c-secondary-antiqueGold); }
+
+/* Run-47039864151 (addendum §5): per-component media-tools update
+ * table — installed (executed binary) vs available (pinned pack)
+ * versions, download size and status, immediately understandable. */
+.update-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 0.95rem;
+}
+
+.update-table th,
+.update-table td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--c-line-divider);
+}
+
+.update-table thead th {
+    color: var(--c-text-secondary);
+    font-weight: 600;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.update-table tbody th[scope="row"] {
+    font-weight: 700;
+    color: var(--c-text-primary);
+    white-space: nowrap;
+}
 
 /* ------------------------------------------------------------------ */
 /* Run-46792408706 unified production workflow (Home workspace)        */
@@ -185,4 +189,33 @@
     .wf-section { padding: 10px 10px; }
     #home-canvas { height: 180px; }
     .wf-body .export-form { grid-template-columns: 1fr; }
+}
+
+/* Run-47039864151 (addendum §6): the creation remark is a multiline
+ * creative-direction field — comfortable editing, no narrowing. */
+.creation-remark-field {
+    margin: 12px 0;
+}
+
+.creation-remark-field textarea {
+    width: 100%;
+    min-height: 96px;
+    resize: vertical;
+    padding: 10px 12px;
+    border: 1px solid var(--c-line-divider);
+    border-radius: var(--radius-md);
+    background: var(--c-surface-deepCharcoal);
+    color: var(--c-text-primary);
+    font: inherit;
+}
+
+.creation-remark-field textarea:focus {
+    outline: 2px solid var(--c-secondary-antiqueGold);
+    outline-offset: 1px;
+}
+
+.creation-remark-field label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
 }

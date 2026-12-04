@@ -80,7 +80,6 @@ EOF
     cat > "$TMP/dist/index.html" <<'EOF'
 <html><head><link rel="stylesheet" href="css/base.css"></head>
 <body><div id="topbar"></div><nav id="tabstrip"></nav>
-<div id="error-banner" hidden role="alert"><span id="error-banner-text"></span><button id="error-dismiss" type="button">&times;</button></div>
 <main id="workspace"><section id="pane-home" class="pane" data-dest="home" hidden></section>
 <section id="pane-studio" class="pane" data-dest="studio" hidden></section>
 <section id="pane-songdna" class="pane" data-dest="songdna" hidden></section>
