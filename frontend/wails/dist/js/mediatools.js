@@ -1,6 +1,5 @@
 /*
- * mediatools.js — app-managed FFmpeg/FFprobe downloads and the
- * requirements mirror.
+ * mediatools.js — app-managed FFmpeg/FFprobe downloads.
  *
  * Run 45532045379 contract: the panes show the download FILE SIZE,
  * the downloaded/total progress and the transfer speed straight from
@@ -10,7 +9,7 @@
  */
 
 import { fetchJSON, showAPIError, setStatus } from "./api.js";
-import { $, setText, renderKV, setBusy, fmtBytes } from "./dom.js";
+import { $, setText, setBusy, fmtBytes } from "./dom.js";
 import { state } from "./state.js";
 
 const MEDIA_ACTIVE_STATES = new Set([
@@ -56,7 +55,16 @@ function updateStatusFor(snap, componentError) {
  * pinned metadata), the actual compressed download size and the
  * resulting status. Data comes straight from the Go manager snapshot
  * (snap.runtime is produced by executing ffmpeg/ffprobe -version);
- * the UI invents nothing. */
+ * the UI invents nothing.
+ *
+ * Run-47455975180 (task §4): the download size column shows the
+ * AUTHORITATIVE asset size the update CHECK resolved (snap.assetBytes
+ * with snap.assetSizeKnown) — available immediately after "Check for
+ * update", BEFORE any download starts. Both components ship inside the
+ * one pinned pack, so each component row carries the pack size and the
+ * combined total is that SAME single download (never double-counted).
+ * When the check could not retrieve authoritative metadata, the rows
+ * show an explicit unknown — never zero and never a stale value. */
 export function renderUpdateTable(snap) {
     const table = $("mediatools-updates");
     if (!table) return;
@@ -65,7 +73,8 @@ export function renderUpdateTable(snap) {
     table.hidden = !show;
     if (!show) return;
     const avail = pack.version ? String(pack.version) : "unknown";
-    const size = pack.sizeBytes ? fmtBytes(Number(pack.sizeBytes)) : "unknown";
+    const known = Boolean(snap.assetSizeKnown) && Number(snap.assetBytes) > 0;
+    const size = known ? fmtBytes(Number(snap.assetBytes)) : "unknown";
     const rt = snap.runtime || null;
     const ff = rt ? rt.ffmpeg : null;
     const fp = rt ? rt.ffprobe : null;
@@ -78,6 +87,34 @@ export function renderUpdateTable(snap) {
     setText($("mediatools-ffprobe-available"), avail);
     setText($("mediatools-ffprobe-size"), size);
     setText($("mediatools-ffprobe-status"), updateStatusFor(snap, Boolean(fp && fp.error)));
+
+    // The combined answer to "exactly how much data must I download to
+    // install all currently available updates?": the one pack's size
+    // when a download applies, zero when everything is current, and an
+    // explicit unknown when the metadata could not be retrieved.
+    const st = String(snap.state || "");
+    const applies = st === "not-installed" || st === "update-available" || st === "repair-needed";
+    let total = "\u2014";
+    let note = "";
+    let status = "\u2014";
+    if (!applies) {
+        if (st === "ready" || st === "downloading" || st === "verifying" || st === "installing") {
+            total = fmtBytes(0);
+            note = "up to date \u2014 no download needed";
+            status = "none";
+        }
+    } else if (known) {
+        total = fmtBytes(Number(snap.assetBytes));
+        note = "one pack serves both FFmpeg and FFprobe (single download)";
+        status = "pending";
+    } else {
+        total = "unknown";
+        note = snap.assetSizeDetail || "download size unavailable \u2014 start the download to see it";
+        status = "unknown";
+    }
+    setText($("mediatools-total-size"), total);
+    setText($("mediatools-total-note"), note);
+    setText($("mediatools-total-status"), status);
 }
 
 export function renderMediaTools(snap) {
@@ -116,7 +153,12 @@ export function renderMediaTools(snap) {
             + " (" + pct.toFixed(0) + "%)");
         setText(speedEl, snap.bytesPerSecond > 0 ? fmtBytes(Number(snap.bytesPerSecond)) + "/s" : "\u2014");
     } else {
-        setText(sizeEl, snap.pack && snap.pack.sizeBytes ? "pinned " + fmtBytes(Number(snap.pack.sizeBytes)) : "\u2014");
+        // Run-47455975180 (task §4): outside a transfer, the size row
+        // shows the check-resolved authoritative asset size; without
+        // metadata it stays an explicit dash, never zero.
+        setText(sizeEl, snap.assetSizeKnown && Number(snap.assetBytes) > 0
+            ? "to download " + fmtBytes(Number(snap.assetBytes))
+            : "\u2014");
         setText(bytesEl, "\u2014");
         setText(speedEl, "\u2014");
     }
@@ -135,34 +177,6 @@ export async function loadMediaTools() {
     const snap = await fetchJSON("/api/mediatools");
     state.media = snap;
     renderMediaTools(snap);
-    renderRequirementsMirror(snap);
-}
-
-/* Requirements pane mirrors the SAME real manager snapshot the
- * downloads pane consumes (one fetch, one source of truth). */
-export function renderRequirementsMirror(snap) {
-    const stateEl = $("req-mediatools-state");
-    if (!stateEl) return;
-    const st = String(snap.state || "unknown");
-    stateEl.textContent = st.replace(/-/g, " ");
-    stateEl.dataset.state = st.replace(/-/g, "_");
-    const rows = [
-        ["Installed", snap.installed ? "yes" : "no"],
-        ["Pinned pack", snap.pack && snap.pack.version ? String(snap.pack.version) : (snap.pack ? "pinned" : "unknown")],
-        ["Pinned size", snap.pack && snap.pack.sizeBytes ? fmtBytes(Number(snap.pack.sizeBytes)) : "unknown"],
-    ];
-    // Run-47039864151 (addendum §5): the mirror carries the SAME
-    // executed-binary evidence as the downloads pane (one snapshot, one
-    // source of truth).
-    if (snap.runtime) {
-        rows.push(["FFmpeg (executed)", snap.runtime.ffmpeg && snap.runtime.ffmpeg.detected ? String(snap.runtime.ffmpeg.detected) : "not detected"]);
-        rows.push(["FFprobe (executed)", snap.runtime.ffprobe && snap.runtime.ffprobe.detected ? String(snap.runtime.ffprobe.detected) : "not detected"]);
-    }
-    if (snap.state === "downloading" && Number(snap.totalBytes) > 0) {
-        rows.push(["Progress", fmtBytes(Number(snap.downloadedBytes)) + " / " + fmtBytes(Number(snap.totalBytes))]);
-    }
-    renderKV($("req-mediatools-kv"), rows);
-    setText($("req-mediatools-detail"), snap.lastError ? "error: " + snap.lastError : (snap.detail || ""));
 }
 
 async function mediaAction(path, btn, busyLabel) {
@@ -171,7 +185,6 @@ async function mediaAction(path, btn, busyLabel) {
         const snap = await fetchJSON(path, { method: "POST" });
         state.media = snap;
         renderMediaTools(snap);
-        renderRequirementsMirror(snap);
         setStatus("media tools: " + (snap.state || "updated"));
     } catch (err) {
         showAPIError(err.message);

@@ -10,8 +10,8 @@ import (
 
 func TestDestinationCatalogComplete(t *testing.T) {
 	cat := DestinationCatalog()
-	if len(cat) != 13 {
-		t.Fatalf("catalog has %d destinations, want 13", len(cat))
+	if len(cat) != 11 {
+		t.Fatalf("catalog has %d destinations, want 11", len(cat))
 	}
 	for i, d := range cat {
 		if d.Order != i+1 {
@@ -65,6 +65,11 @@ func TestMeshDestinationIsDisabledSoon(t *testing.T) {
 	}
 }
 
+// Run 47455975180: the legacy set below predates the Requirements and
+// System Files retirement. The reconcile must drop the retired ids
+// (unknown to the canonical set), keep every other relative order, and
+// insert mesh at its canonical position — a tab removal must not reset
+// a user's persisted layout any more than catalog growth did.
 func TestReconcileDestinationOrderLegacySet(t *testing.T) {
 	legacy := []Destination{
 		DestHome, DestStudio, DestWorlds, DestTemplates, DestLibrary,
@@ -85,13 +90,34 @@ func TestReconcileDestinationOrderLegacySet(t *testing.T) {
 	}
 	want := []Destination{
 		DestHome, DestStudio, DestWorlds, DestMesh, DestTemplates,
-		DestLibrary, DestSongDNA, DestExport, DestRequirements,
-		DestDownloads, DestSystemFiles, DestSettings, DestDiagnostics,
+		DestLibrary, DestSongDNA, DestExport, DestDownloads,
+		DestSettings, DestDiagnostics,
 	}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("position %d: got %s want %s", i, got[i], want[i])
 		}
+	}
+}
+
+// Run 47455975180 regression: the retired destinations must never
+// reappear in the canonical set or the shell catalog.
+func TestRetiredDestinationsAreGone(t *testing.T) {
+	for _, d := range Destinations {
+		if d == DestRequirements || d == DestSystemFiles {
+			t.Fatalf("retired destination %s must not be canonical", d)
+		}
+	}
+	for _, info := range DestinationCatalog() {
+		if info.ID == DestRequirements || info.ID == DestSystemFiles {
+			t.Fatalf("retired destination %s must not be in the shell catalog", info.ID)
+		}
+	}
+	if err := ValidateDestination(DestRequirements); err == nil {
+		t.Fatal("retired destination must fail validation (unknown id)")
+	}
+	if err := ValidateDestination(DestSystemFiles); err == nil {
+		t.Fatal("retired destination must fail validation (unknown id)")
 	}
 }
 
@@ -233,7 +259,7 @@ func TestDTORoundTrip(t *testing.T) {
 	if err := json.Unmarshal(b, &back); err != nil {
 		t.Fatalf("unmarshal layout: %v", err)
 	}
-	if back.Version != DTOVersion || len(back.TabOrder) != 13 {
+	if back.Version != DTOVersion || len(back.TabOrder) != 11 {
 		t.Fatalf("layout round trip broken: %+v", back)
 	}
 }
@@ -281,8 +307,13 @@ func TestLayoutStoreRoundTripAndRecovery(t *testing.T) {
 	if mig.Version != 1 || mig.TabOrder[0] != DestHome {
 		t.Fatalf("v0 migration result %+v", mig)
 	}
-	if len(mig.TabOrder) != 13 || mig.TabOrder[3] != DestMesh {
-		t.Fatalf("legacy v0 order must reconcile to the thirteen-destination set with mesh at its canonical position: %+v", mig.TabOrder)
+	if len(mig.TabOrder) != 11 || mig.TabOrder[3] != DestMesh {
+		t.Fatalf("legacy v0 order must reconcile to the eleven-destination set with mesh at its canonical position and the retired ids dropped: %+v", mig.TabOrder)
+	}
+	for _, d := range mig.TabOrder {
+		if d == DestRequirements || d == DestSystemFiles {
+			t.Fatalf("retired destination survived migration: %+v", mig.TabOrder)
+		}
 	}
 }
 

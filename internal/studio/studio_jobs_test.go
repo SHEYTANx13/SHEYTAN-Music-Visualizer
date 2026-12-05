@@ -110,7 +110,42 @@ func TestStudioJobsOverviewExposesLanes(t *testing.T) {
 	if err := s.ImportFile(src); err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	waitFor(t, s, 20*time.Second, func() bool { return s.DNA() != nil }, "analysis")
+	// Run-47455975180 CI recovery: this was the ONLY integration
+	// deadline in the package at 20 s (every import/analysis/world-plan
+	// wait elsewhere uses the 60 s contract), and it was the exact test
+	// the hosted go-test gate failed on run 47455975180 while the same
+	// command stayed green locally across six permutations (incl. race
+	// and -cpu=1/2/4). A fully loaded hosted runner (go test ./... with
+	// up to four package binaries in parallel plus module/caches churn)
+	// can stall a 0.5 s track's analysis past a 20 s wall-clock budget.
+	// The deadline is aligned to the same 60 s contract; the assertions
+	// are unchanged: import must succeed, analysis must complete, the
+	// lanes must be metered and the CPU budget must stay in range.
+	waitFor(t, s, 60*time.Second, func() bool { return s.DNA() != nil }, "analysis")
+	// Run-47455975180 root cause (REPRODUCED in a local stress loop):
+	// the scheduler meters a lane job in jobDoneLocked AFTER the job
+	// BODY returns (internal/jobs/jobs.go worker → runJob → jobDone-
+	// Locked increments ls.succeeded), while the studio publishes the
+	// body's observable completion (DNA non-nil) as the body's LAST act.
+	// Reading JobsOverview() the instant DNA turns non-nil therefore
+	// races the accounting — under a loaded runner or -race the window
+	// is wide enough to observe "metered 1" exactly as run 47455975180
+	// did. The Job Center contract is eventual per job completion, so
+	// the assertion waits for the metering to land (bounded, same helper
+	// as every other wait) instead of sampling one interleaving: the
+	// import AND analysis lanes must BOTH be metered before the test
+	// continues. The assertion itself is unchanged and still bounded.
+	waitFor(t, s, 60*time.Second, func() bool {
+		ov := s.JobsOverview()
+		if ov.Metrics.Lanes == nil {
+			return false
+		}
+		total := uint64(0)
+		for _, lm := range ov.Metrics.Lanes {
+			total += lm.Succeeded
+		}
+		return total >= 2
+	}, "import+analysis lane metering")
 
 	ov := s.JobsOverview()
 	if ov.Metrics.Lanes == nil {

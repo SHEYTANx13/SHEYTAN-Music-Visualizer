@@ -40,6 +40,12 @@ type DNA struct {
 	RhythmicDrive float64 `json:"rhythmicDrive"` // 0..1 onset density & tempo confidence
 	Loudness      float64 `json:"loudness"`      // 0..1 mean RMS
 
+	// Run-47455975180 (task §5): per-attribute, evidence-based
+	// confidence (see confidence.go). Present on every derived DNA;
+	// consumers and the Song DNA surface use it to separate reliable
+	// findings from uncertain ones instead of trusting one number.
+	Confidence Confidence `json:"confidence"`
+
 	// Artistic defaults chosen deterministically from the features.
 	DefaultMode     string  `json:"defaultMode"`     // visualizer mode id
 	PaletteIndex    int     `json:"paletteIndex"`    // within brand palettes
@@ -55,6 +61,12 @@ type DNA struct {
 // Derive computes the DNA for a track fingerprint and its measured
 // analysis result. userSeed 0 means "derive from content".
 func Derive(fingerprint string, analysis *dsp.Result, userSeed uint64) *DNA {
+	if analysis == nil {
+		// Nil-safety (run 47455975180): the legacy fallback path of
+		// DeriveFromAnalysis passes nil; a missing measurement must
+		// produce neutral defaults, never a panic.
+		analysis = &dsp.Result{}
+	}
 	d := &DNA{
 		Version:     Version,
 		Fingerprint: fingerprint,
@@ -103,6 +115,7 @@ func Derive(fingerprint string, analysis *dsp.Result, userSeed uint64) *DNA {
 	d.GlowIntensity = 0.5 + 0.9*clamp01(d.Brightness*0.5+d.Loudness*0.7)
 	d.SpectrumTilt = -0.3 + 0.6*clamp01(d.Brightness)
 
+	d.Confidence = computeConfidence(nil, analysis)
 	d.Descriptor = fmt.Sprintf(
 		"brightness %d%% · warmth %d%% · punch %d%% · drive %d%% · loudness %d%%",
 		pct(d.Brightness), pct(d.Warmth), pct(d.Punchiness), pct(d.RhythmicDrive), pct(d.Loudness))

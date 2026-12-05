@@ -112,3 +112,50 @@
     color: var(--c-text-secondary, #c9c4bd);
     font-size: 13px;
 }
+
+
+/* ------------------------------------------------------------------ */
+/* Per-attribute evidence confidence (run 47455975180, task §5)       */
+/* ------------------------------------------------------------------ */
+
+/* The confidence meter is a deliberately THINNER secondary bar under
+   the feature bar: value and confidence stay visually distinct (the
+   value says WHAT was measured; the confidence says how strong the
+   evidence for that reading is). Weak evidence (< 0.35) uses the
+   warning tint so a user can distinguish reliable findings from
+   uncertain ones at a glance — never color alone (the note text
+   carries the same information). */
+.dna-conf-bar {
+    margin-top: 4px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--c-surface-deepCharcoal);
+    border: 1px solid var(--c-line-divider);
+    overflow: hidden;
+}
+
+.dna-conf-fill {
+    height: 100%;
+    background: var(--c-accent-emberHighlight);
+    transition: width var(--motion-fast) var(--motion-easing-standard);
+}
+
+.dna-conf-weak {
+    background: var(--c-accent-darkBlood);
+    opacity: 0.75;
+}
+
+.dna-conf-note {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--c-text-secondary);
+}
+
+.dna-conf-none {
+    font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dna-conf-fill { transition: none; }
+}

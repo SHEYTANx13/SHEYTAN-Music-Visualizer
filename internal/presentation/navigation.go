@@ -21,29 +21,40 @@ import "fmt"
 // hardcoded indexes.
 type Destination string
 
-// The thirteen canonical workspace destinations (run 46404135604 adds
-// DestMesh — the mesh-computing plan surface).
+// The eleven canonical workspace destinations (run 47455975180 removes
+// DestRequirements and DestSystemFiles from the visible navigation: the
+// Requirements and System Files tabs are gone by task order; the retired
+// constants below stay defined so persisted-layout migration fixtures
+// can name them, but they are no longer members of Destinations and are
+// never rendered).
 const (
-	DestHome         Destination = "home"
-	DestStudio       Destination = "studio"
-	DestWorlds       Destination = "worlds"
-	DestMesh         Destination = "mesh"
-	DestTemplates    Destination = "templates"
-	DestLibrary      Destination = "library"
-	DestSongDNA      Destination = "songdna"
-	DestExport       Destination = "export"
+	DestHome        Destination = "home"
+	DestStudio      Destination = "studio"
+	DestWorlds      Destination = "worlds"
+	DestMesh        Destination = "mesh"
+	DestTemplates   Destination = "templates"
+	DestLibrary     Destination = "library"
+	DestSongDNA     Destination = "songdna"
+	DestExport      Destination = "export"
+	DestDownloads   Destination = "downloads"
+	DestSettings    Destination = "settings"
+	DestDiagnostics Destination = "diagnostics"
+)
+
+// Run 47455975180: retired navigation destinations. They are NOT members
+// of Destinations and never render; the identifiers stay typed so
+// persisted-layout migration and its tests can construct legacy orders
+// (ReconcileDestinationOrder drops them like any other unknown id).
+const (
 	DestRequirements Destination = "requirements"
-	DestDownloads    Destination = "downloads"
 	DestSystemFiles  Destination = "system-files"
-	DestSettings     Destination = "settings"
-	DestDiagnostics  Destination = "diagnostics"
 )
 
 // Destinations is the canonical ordered destination set.
 var Destinations = []Destination{
 	DestHome, DestStudio, DestWorlds, DestMesh, DestTemplates,
-	DestLibrary, DestSongDNA, DestExport, DestRequirements,
-	DestDownloads, DestSystemFiles, DestSettings, DestDiagnostics,
+	DestLibrary, DestSongDNA, DestExport, DestDownloads,
+	DestSettings, DestDiagnostics,
 }
 
 // DestinationInfo describes one destination for shell navigation bars.
@@ -91,15 +102,11 @@ func DestinationCatalog() []DestinationInfo {
 			Description: "The measured per-track music DNA: real DSP features and the artistic defaults it drives."},
 		{ID: DestExport, Title: "Export", Icon: "export", Order: 8, Available: true,
 			Description: "Deterministic offline MP4 export and validation."},
-		{ID: DestRequirements, Title: "Requirements", Icon: "requirements", Order: 9, Available: true,
-			Description: "Local media-tool requirements status (FFmpeg/FFprobe)."},
-		{ID: DestDownloads, Title: "Downloads", Icon: "downloads", Order: 10, Available: true,
+		{ID: DestDownloads, Title: "Downloads", Icon: "downloads", Order: 9, Available: true,
 			Description: "App-managed FFmpeg/FFprobe engine downloads: real file size, real progress, real status (run 45532045379)."},
-		{ID: DestSystemFiles, Title: "System Files", Icon: "system-files", Order: 11, Available: true,
-			Description: "Selected-scope file/folder analysis with least privilege."},
-		{ID: DestSettings, Title: "Settings", Icon: "settings", Order: 12, Available: true,
+		{ID: DestSettings, Title: "Settings", Icon: "settings", Order: 10, Available: true,
 			Description: "Theme intensity, renderer preference, performance mode."},
-		{ID: DestDiagnostics, Title: "Diagnostics", Icon: "diagnostics", Order: 13, Available: true,
+		{ID: DestDiagnostics, Title: "Diagnostics", Icon: "diagnostics", Order: 11, Available: true,
 			Description: "Build identity, data layout, log path, renderer evidence."},
 	}
 }

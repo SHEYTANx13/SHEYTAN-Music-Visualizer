@@ -1434,3 +1434,46 @@ Concise facts for the next agent; full details in `CHANGELOG.md` and
   rc=1 (missing build-macos log part) and the red final-verdict were CORRECT behavior — the
   run-47039864151 checkout fix executed the verdict script (6 s) and it failed closed. Never
   adjust these to look green.
+
+---
+
+## Session record — 2026-12-05 (run 47455975180 repair, delivered as source ZIP + notemv.md)
+
+Concise facts for the next agent; full details in `CHANGELOG.md`,
+`docs/REQUIREMENTS-TRACEABILITY.md` (CI-51, NAV-52, NAV-53, MED-54, DNA-55).
+
+- The hosted go-test failure of run 47455975180 (`TestStudioJobsOverviewExposesLanes`)
+  WAS eventually reproduced locally under a `go test -race` stress loop with the EXACT hosted
+  message: `expected at least import+analysis to be metered, got 1`. Root cause: lane metering
+  lands in `jobDoneLocked` AFTER the job body returns, while the body publishes DNA as its
+  last act — reading JobsOverview the instant DNA turns non-nil samples an unmetered
+  interleaving. Any test that asserts scheduler accounting after observing a body side effect
+  must WAIT for the accounting (the Job Center is eventual per job completion), never sample
+  once. The same test's 20 s deadline (vs the package's 60 s contract) was the second hazard,
+  also fixed. Verification: 15 consecutive race-mode executions of the fixed test are green.
+- Reproduced locally instead: high-variance race-mode timing (one stress iteration of the
+  studio package hit a 240 s package timeout; the export package's race suite exceeded
+  the gate's 480 s `-timeout` on this 2-CPU sandbox). If a hosted go-test-race failure
+  ever shows `FAIL ... internal/export 480.148s`-style output, that is the per-package
+  timeout, not a test defect: diagnose with a longer `-timeout` before touching code.
+- The Edit-tool tab/space hazard hit again this run: applying an edit to a TAB-indented
+  Go file rewrote the whole file with SPACE indentation (a whole-file `gofmt -l .` catch
+  — exactly the run-47362866394 failure class). ALWAYS patch Go sources with byte-exact
+  scripts and re-run the whole-tree `gofmt -l .` after every Go edit.
+- `build.yml`'s trigger filters literally read `branches: ain]` (corrupted `[main]`,
+  present ≥50 commits, hosted push runs still trigger — empirically verified runs
+  #31/#32 are push events). Recorded, deliberately NOT edited blind: changing workflow
+  trigger semantics cannot be verified from this sandbox and is unrelated to red gates.
+- `mediatools.CheckForUpdate` now performs a bounded metadata probe (HEAD → 1-byte Range
+  GET fallback, 15 s cap, allowlisted redirect chain, body never transferred) so the
+  Downloads pane answers "how much must I download" BEFORE downloading. Keep the same
+  client/redirect chain as the downloader — two policy copies would drift (MED-43
+  lesson).
+- Song DNA now carries per-attribute evidence confidence (tempo/key/brightness/punch/
+  warmth/loudness/signal) — computed ONLY from measured evidence (rhythm confidence,
+  candidate agreement, half/double ambiguity, key/tuning confidence, measured silence
+  and clipping, frame coverage). Never assign one arbitrary whole-song number; the
+  nil-analysis path of the legacy `Derive` was a latent panic and is now guarded.
+- Continuation queue unchanged in priority: NQ-1 (owner push + hosted rerun) → NQ-9
+  (editable DNA mappings/sensitivity — still greenfield; the DNA surface and confidence
+  scaffolding are now in place) → NQ-3/NQ-4 desktop + download probes.

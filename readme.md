@@ -127,7 +127,7 @@ palettes used by the visualizer (`internal/visualizer`).
 
 | Capability | Status |
 |---|---|
-| Studio shell: top command bar, thirteen workspace destinations (Home/Studio/Worlds/Mesh [SOON placeholder]/Templates/Library/Song DNA/Export/Requirements/Downloads/System Files/Settings/Diagnostics), library, live preview, inspector, transport, export dialog | DELIVERED (Wails v3 web shell `cmd/app-wails` + `internal/transport/wails` + embedded `frontend/wails/dist` with SHEYTAN token theme — THE product desktop shell; the former native Go-Gui shell was retired, see docs/architecture.md "Historical shells") |
+| Studio shell: top command bar, eleven workspace destinations (Home/Studio/Worlds/Mesh [SOON placeholder]/Templates/Library/Song DNA/Export/Downloads/Settings/Diagnostics — run 47455975180 removed the Requirements and System Files tabs from the visible navigation), one-line horizontally scrollable tab strip that never wraps, library, live preview, inspector, transport, export dialog | DELIVERED (Wails v3 web shell `cmd/app-wails` + `internal/transport/wails` + embedded `frontend/wails/dist` with SHEYTAN token theme — THE product desktop shell; the former native Go-Gui shell was retired, see docs/architecture.md "Historical shells") |
 | Import WAV (int16/int24/int32 + IEEE float32), MP3, FLAC, Ogg/Vorbis via first-party Go decoders | DELIVERED (`internal/audio`) |
 | Import AAC/M4A/ALAC via the user's local FFmpeg (optional adapter, never bundled) | DELIVERED as an optional adapter (`internal/audio/decoders_ffmpeg.go`; registers only when FFmpeg is present) |
 | Layered compositions: a dimmed background mode behind the primary mode | DELIVERED (CPU renderer, deterministic, bounded intensity; `internal/render`) |

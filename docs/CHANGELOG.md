@@ -1,5 +1,67 @@
 # Changelog
 
+## Run 47455975180 — CI recovery (studio test deadline outlier aligned to the 60 s package contract), Requirements and System Files tabs removed from navigation, one-line non-wrapping tab strip, authoritative download size at update-check time, per-attribute evidence-based Song DNA confidence (2026-12-05)
+
+- **CI recovery — the hosted go-test failure on `TestStudioJobsOverviewExposesLanes` (root cause
+  CONFIRMED by local reproduction)**: run 47455975180's build-linux failed go-test on the studio
+  package at exactly that test, and go-test-race failed with exit 1. A local stress loop
+  reproduced the EXACT hosted failure signature under `go test -race`:
+  `studio_jobs_test.go: expected at least import+analysis to be metered, got 1`. Root cause: the
+  scheduler meters a lane job in `jobDoneLocked` AFTER the job BODY returns
+  (internal/jobs/jobs.go: worker → runJob → jobDoneLocked increments ls.succeeded), while the
+  studio publishes the body's observable completion (DNA non-nil) as the body's last act — reading
+  `JobsOverview()` the instant DNA turns non-nil races the accounting, and under a loaded hosted
+  runner or -race the window is wide enough to sample the unmetered interleaving. Fix: the test
+  now waits (same bounded waitFor helper, 60 s) for BOTH lanes to be metered before asserting —
+  the Job Center contract is eventual per job completion; the assertions themselves are unchanged
+  (import must succeed, analysis must complete, import AND analysis lanes must be metered, CPU
+  budget in contract) and 15 consecutive race-mode executions of the fixed test are green.
+  Second hazard fixed in the same test: its analysis wait was the ONLY 20 s deadline in the
+  package (every other import/analysis/world-plan wait uses the 60 s contract) — aligned to the
+  package contract. Separately recorded: the export race suite needs ~315 s alone on this 2-CPU
+  sandbox and exceeded the gate's 480 s only under full parallel-package contention (passes with
+  adequate timeout — a loaded-runner timeout hazard, not a test defect); the hosted 4-vCPU lanes
+  have passed it in every prior green run.
+- **Navigation cleanup (task §3)**: Requirements and System Files removed from the visible
+  navigation — Go `DestinationCatalog`/`Destinations` (13→11), the frontend panes/icons/layout
+  profiles/description pairs, and the requirements mirror in mediatools.js (UI-only; the
+  media-tools backend and APIs are untouched). Persisted layouts migrate through the existing
+  `ReconcileDestinationOrder` machinery (retired ids dropped like unknown ids; user relative order
+  preserved — regression-tested).
+- **Top navigation is ONE line, unconditionally (task §3)**: `.tabstrip` is now `flex-wrap: nowrap`
+  with `overflow-x: auto` at every viewport width (the wrap-at-desktop behavior is gone; the
+  599px media query is now an assertion, not a special case); the active tab is scrolled into view
+  on every activation (`tabs.js`); wrapping, clipping or a second row is impossible by
+  construction.
+- **Downloads show the real size BEFORE downloading (task §4)**: `CheckForUpdate` now resolves the
+  authoritative archive size from the SAME pinned URL and allowlisted redirect chain the downloader
+  uses (bounded 15 s HEAD, 1-byte Range GET fallback, body never transferred); the snapshot
+  exposes `assetBytes`/`assetSizeKnown`/`assetSizeDetail`, clears stale values at the start of
+  every check, and records an explicit unknown state when metadata cannot be retrieved — never
+  zero or a previous value. The Downloads pane renders per-component sizes immediately after the
+  check plus a combined total row ("one pack serves both FFmpeg and FFprobe — single download",
+  never double-counted; "0 B — up to date" when current). Regression fixtures cover HEAD success,
+  range fallback, unavailable metadata, stale-value clearing, ready-needs-no-size, and the
+  Content-Range parser.
+- **Song DNA per-attribute evidence confidence (task §5)**: the DNA now carries a per-attribute
+  `Confidence` (tempo, key, brightness, punchiness, warmth, loudness, and the track-wide signal
+  floor) computed from the measured v3 analysis evidence — rhythm tempo confidence/reliability,
+  beat coverage, candidate agreement, half/double ambiguity, key/tuning confidence, measured
+  silence and clipping, frame coverage and duration — never one arbitrary whole-song number.
+  Exposed verbatim through `/api/songdna` and rendered as secondary confidence meters with honest
+  verdict wording in the Song DNA pane. Nil-analysis safety fixed in the legacy `Derive` path
+  (latent panic on the fallback path, exposed by the new tests). Determinism preserved
+  (regression-tested).
+- **Workflow trigger anomaly recorded, not changed**: `build.yml`'s `on.push.branches`/
+  `on.pull_request.branches` literally read `branches: ain]` (a corrupted `[main]`) since ≥50
+  commits back; hosted push runs demonstrably still trigger (runs #31/#32 are push events), so it
+  is not a red-gate cause; recorded for a future authorized workflow hygiene fix rather than
+  edited blind.
+- **Verification (local, pinned toolchain go1.27.4)**: whole-tree `gofmt -l .` clean; full
+  `go test -tags goffi_static ./...` gate command green; `go vet` green on every touched package;
+  Wails-Debugger validate 4/4 + selftest 6/6; five desktop cross-compiles OK. Hosted rerun remains
+  the owner's push (NQ-1).
+
 ## Run 47362866394 repair — build matrix root causes fixed: whole-tree gofmt gate failure (one spaces-indented test file), macOS hosted-runner loss classified as infrastructure, packaging-script exec-bit contract restored (2026-12-04)
 
 - **Root cause 1 — gofmt-verify failed on build-linux AND build-windows (CONFIRMED, shared)**:

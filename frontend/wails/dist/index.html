@@ -564,20 +564,6 @@
             </p>
         </section>
 
-        <section id="pane-requirements" class="pane" data-dest="requirements" hidden>
-            <h2>Requirements</h2>
-            <p class="pane-desc" id="requirements-desc"></p>
-            <div class="card download-card">
-                <div class="download-head">
-                    <h3>Local media tools (FFmpeg / FFprobe)</h3>
-                    <span id="req-mediatools-state" class="download-state" role="status" aria-live="polite">unknown</span>
-                </div>
-                <dl class="kv" id="req-mediatools-kv"></dl>
-                <p class="note" id="req-mediatools-detail"></p>
-                <p class="note">Full install lifecycle lives in the Downloads pane; this card mirrors the SAME real manager state.</p>
-            </div>
-        </section>
-
         <section id="pane-downloads" class="pane" data-dest="downloads" hidden>
             <h2>Downloads</h2>
             <p class="pane-desc">App-managed engine downloads: real file size, real progress, real status.</p>
@@ -630,6 +616,12 @@
                             <td id="mediatools-ffprobe-size">&mdash;</td>
                             <td id="mediatools-ffprobe-status">&mdash;</td>
                         </tr>
+                        <tr class="update-total-row">
+                            <th scope="row">Total to download</th>
+                            <td colspan="2" class="update-total-note" id="mediatools-total-note"></td>
+                            <td id="mediatools-total-size">&mdash;</td>
+                            <td id="mediatools-total-status">&mdash;</td>
+                        </tr>
                     </tbody>
                 </table>
                 <div class="download-actions">
@@ -637,16 +629,6 @@
                     <button type="button" id="mediatools-install" class="btn btn-primary">Download and install</button>
                     <button type="button" id="mediatools-cancel" class="btn" disabled>Cancel</button>
                 </div>
-            </div>
-        </section>
-
-        <section id="pane-system-files" class="pane" data-dest="system-files" hidden>
-            <h2>System Files</h2>
-            <p class="pane-desc" id="systemfiles-desc"></p>
-            <div class="empty-state">
-                Selected-scope file analysis is a native-shell surface in this
-                slice; the systemfiles.analyze command is not wired
-                to the web layer.
             </div>
         </section>
 

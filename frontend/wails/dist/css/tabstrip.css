@@ -4,11 +4,15 @@
 
 /* Run 46255704023 (task: icons per section, hover/finger tab summaries,
    touch-friendly tab bar, AAA polish): the strip is a horizontally
-   scrollable single row (12 destinations wrap badly on compact
-   screens), every tab carries its section icon, the tab summary is a
-   styled tooltip on hover AND keyboard focus AND a bounded long-press
-   on touch, and every target stays at or above the 44px touch
-   baseline (48px in the compact presentation — responsive.css). */
+   scrollable single row, every tab carries its section icon, the tab
+   summary is a styled tooltip on hover AND keyboard focus AND a bounded
+   long-press on touch, and every target stays at or above the 44px touch
+   baseline (48px in the compact presentation — responsive.css).
+   Run 47455975180 (task §3): the strip NEVER wraps — flex-wrap is
+   nowrap at every viewport and horizontal overflow is contained by the
+   strip's own scrollable axis, so a second row of tabs is impossible at
+   any window size. The active tab is scrolled into view on activation
+   (js/tabs.js). */
 
 /* ------------------------------------------------------------------ */
 /* Workspace tab strip                                                 */
@@ -16,7 +20,16 @@
 
 .tabstrip {
     display: flex;
-    flex-wrap: wrap;
+    /* RUN 47455975180 (task §3): never a second row — the strip is one
+     * non-wrapping line whose horizontal overflow scrolls inside the
+     * strip itself. Every destination stays reachable at any window
+     * width (mouse wheel, trackpad, touch pan, keyboard focus and the
+     * scrollbar); the app body never grows a horizontal scrollbar
+     * because the overflow is contained here. */
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
     gap: 4px;
     padding: 6px 16px;
     background: var(--c-surface-volcanic);
@@ -39,16 +52,16 @@
     z-index: 30;
 }
 
-/* Vertical/compact presentation: the strip becomes a horizontally
-   scrollable single row (twelve destinations do not wrap well on a
-   phone), with contained overscroll so a pan never chains into the
-   page and thin, non-obtrusive scroll chrome. */
+/* Vertical/compact presentation: the strip keeps the SAME one-line
+   scrollable behavior it has at every width (run 47455975180: the
+   single-line contract is unconditional, not a small-screen special
+   case). This media block exists only as an explicit assertion of the
+   contract for narrow viewports; removing wrap-related overrides in
+   the future must not reintroduce wrapping at any width. */
 @media (max-width: 599px) {
     .tabstrip {
         flex-wrap: nowrap;
         overflow-x: auto;
-        overscroll-behavior-x: contain;
-        -webkit-overflow-scrolling: touch;
     }
 }
 

@@ -66,9 +66,7 @@ const TAB_PROFILES = {
     library: { mode: "auto" },
     songdna: { mode: "prefer-wide", minUsable: { w: 320, h: 360 }, minWide: { w: 680, h: 400 } },
     export: { mode: "prefer-wide", minUsable: { w: 320, h: 420 }, minWide: { w: 680, h: 460 } },
-    requirements: { mode: "auto" },
     downloads: { mode: "auto" },
-    "system-files": { mode: "auto" },
     settings: { mode: "auto" },
     diagnostics: { mode: "auto" },
 };

@@ -53,9 +53,21 @@ function renderSongDNA(doc) {
     clearNode(grid);
 
     const dna = doc.state === "ready" && doc.dna ? doc.dna : null;
+    // Run-47455975180 (task §5): every measured feature carries its own
+    // evidence confidence (0..1) from the analysis document — reliable
+    // findings and uncertain ones are visually distinguishable, and a
+    // missing confidence renders an explicit "no evidence" note
+    // instead of a made-up number.
+    const conf = dna && dna.confidence ? dna.confidence : null;
+    const confFor = (key) => {
+        if (!conf) return null;
+        const v = Number(conf[key]);
+        return Number.isFinite(v) && v >= 0 ? v : null;
+    };
     for (const [key, label] of FEATURES) {
         const value = dna ? Number(dna[key]) : null;
-        grid.appendChild(featureCard(label, value));
+        const confKey = key === "rhythmicDrive" ? "tempo" : key;
+        grid.appendChild(featureCard(label, value, confFor(confKey)));
     }
 
     const create = $("dna-create");
@@ -93,9 +105,11 @@ function renderSongDNA(doc) {
 }
 
 /* featureCard renders one 0..1 measured feature with its honest
- * value: without a ready DNA the bar is 0% and the value is an
- * explicit placeholder, never a made-up number. */
-function featureCard(label, value) {
+ * value and — since run 47455975180 — the feature's own evidence
+ * confidence: without a ready DNA the bar is 0% and the value is an
+ * explicit placeholder, never a made-up number; without confidence
+ * evidence the confidence note says so explicitly. */
+function featureCard(label, value, confidence) {
     const card = document.createElement("div");
     card.className = "dna-feature";
     const name = document.createElement("div");
@@ -118,6 +132,39 @@ function featureCard(label, value) {
     card.appendChild(name);
     card.appendChild(val);
     card.appendChild(bar);
+    // Run-47455975180 (task §5): the per-feature evidence-confidence
+    // meter — a thin secondary bar under the feature bar plus the
+    // honest verdict wording. Confidence below the floor (0.35) is
+    // labeled weak evidence; no confidence object at all renders an
+    // explicit note, never a fabricated bar.
+    if (confidence !== null && confidence !== undefined) {
+        const confBar = document.createElement("div");
+        confBar.className = "dna-conf-bar";
+        confBar.setAttribute("role", "meter");
+        confBar.setAttribute("aria-label", `${label} evidence confidence`);
+        confBar.setAttribute("aria-valuemin", "0");
+        confBar.setAttribute("aria-valuemax", "100");
+        confBar.setAttribute("aria-valuenow", String(Math.round(confidence * 100)));
+        const confFill = document.createElement("div");
+        confFill.className = "dna-conf-fill";
+        confFill.style.width = `${Math.max(2, Math.min(100, confidence * 100))}%`;
+        if (confidence < 0.35) {
+            confFill.classList.add("dna-conf-weak");
+        }
+        confBar.appendChild(confFill);
+        const confNote = document.createElement("div");
+        confNote.className = "dna-conf-note";
+        confNote.textContent = confidence >= 0.75 ? "strong evidence"
+            : confidence >= 0.35 ? "moderate evidence"
+            : "weak evidence";
+        card.appendChild(confBar);
+        card.appendChild(confNote);
+    } else {
+        const noConf = document.createElement("div");
+        noConf.className = "dna-conf-note dna-conf-none";
+        noConf.textContent = "no confidence evidence";
+        card.appendChild(noConf);
+    }
     return card;
 }
 

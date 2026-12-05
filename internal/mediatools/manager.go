@@ -86,6 +86,17 @@ type Snapshot struct {
 	// evidence detected by EXECUTING the installed binaries. Present
 	// whenever an installation exists; nil while nothing is installed.
 	Runtime *RuntimePair `json:"runtime,omitempty"`
+	// Run-47455975180 (task §4): the authoritative download size of the
+	// pinned archive, measured at update-CHECK time — BEFORE any download
+	// starts — from the same pinned URL (and the same allowlisted
+	// redirect chain) the downloader would use. AssetSizeKnown=false
+	// means the metadata could NOT be retrieved; the UI must then show an
+	// explicit unknown state, NEVER zero or a stale previous value.
+	// Valid only while a download is applicable (not-installed,
+	// update-available, repair-needed) or while one is in flight.
+	AssetBytes      int64  `json:"assetBytes"`
+	AssetSizeKnown  bool   `json:"assetSizeKnown"`
+	AssetSizeDetail string `json:"assetSizeDetail,omitempty"`
 }
 
 // Options configures a Manager (testing hooks are unexported fields).
@@ -114,6 +125,12 @@ type Manager struct {
 	progMu            sync.Mutex
 	downloaded, total int64
 	bps               float64
+
+	// Run-47455975180 (task §4): authoritative asset size probed at
+	// check time (guarded by mu, like the other state fields).
+	assetBytes  int64
+	assetKnown  bool
+	assetDetail string
 
 	// Run-47039864151 (addendum §5): runtime version-evidence cache.
 	// Guarded by rtMu alone (see runtimeVersions).
@@ -197,7 +214,15 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 func (m *Manager) Snapshot() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := Snapshot{State: m.state, Stage: m.stage, Detail: m.detail, LastError: m.lastErr}
+	s := Snapshot{
+		State:           m.state,
+		Stage:           m.stage,
+		Detail:          m.detail,
+		LastError:       m.lastErr,
+		AssetBytes:      m.assetBytes,
+		AssetSizeKnown:  m.assetKnown,
+		AssetSizeDetail: m.assetDetail,
+	}
 	m.progMu.Lock()
 	s.Downloaded, s.Total, s.BytesPerSecond = m.downloaded, m.total, m.bps
 	m.progMu.Unlock()
@@ -270,13 +295,31 @@ func (m *Manager) Cancel() {
 
 // CheckForUpdate re-inspects the installed pack against the pinned
 // manifest and repairs the state (ready / update-available /
-// repair-needed). It performs no downloads.
+// repair-needed). It performs no downloads. It performs no archive
+// TRANSFER: the only network traffic is the bounded metadata probe
+// below, which never reads the asset body.
+//
+// Run 47455975180 (task §4): whenever the resolved state means a
+// download WOULD be needed (not-installed, update-available,
+// repair-needed), the check also resolves the authoritative archive
+// byte size — from the same pinned URL and the same allowlisted
+// redirect chain the downloader will use — so the UI can answer
+// "exactly how much data must I download for all available updates?"
+// BEFORE the user starts anything. A ready installation needs no
+// download, so no size is probed. Every new check clears the previous
+// size first; a failed probe leaves an explicit unknown state
+// (AssetSizeKnown=false, honest detail), never a zero or stale value.
 func (m *Manager) CheckForUpdate(ctx context.Context) (Snapshot, error) {
 	if m.err != nil {
 		return m.Snapshot(), m.err
 	}
 	installed, err := InspectInstalled(m.opts.DataRoot)
 	m.mu.Lock()
+	// A new check invalidates any previous size evidence — never let a
+	// stale value from an earlier release/pin survive into this result.
+	m.assetBytes = 0
+	m.assetKnown = false
+	m.assetDetail = ""
 	switch {
 	case err != nil && inspectMissingReason(err) == repair:
 		m.state = StateRepairNeeded
@@ -293,9 +336,111 @@ func (m *Manager) CheckForUpdate(ctx context.Context) (Snapshot, error) {
 			m.detail = installed.Manifest.Version
 		}
 	}
+	state := m.state
 	m.mu.Unlock()
+
+	switch state {
+	case StateNotInstalled, StateUpdateAvailable, StateRepairNeeded:
+		if size, ok := m.probeAssetSize(ctx); ok {
+			m.mu.Lock()
+			m.assetBytes = size
+			m.assetKnown = true
+			m.assetDetail = ""
+			m.mu.Unlock()
+		} else {
+			m.mu.Lock()
+			m.assetBytes = 0
+			m.assetKnown = false
+			m.assetDetail = "download size unknown: the pinned asset's authoritative metadata could not be retrieved (the check still works; the size is shown when the download starts)"
+			m.mu.Unlock()
+		}
+	}
 	m.notify()
 	return m.Snapshot(), nil
+}
+
+// assetSizeProbeTimeout bounds the metadata probe: a stalled origin
+// must never hang an update check.
+const assetSizeProbeTimeout = 15 * time.Second
+
+// probeAssetSize resolves the authoritative byte size of the pinned
+// archive without transferring it: a HEAD on the pinned URL first
+// (GitHub release assets answer HEAD with Content-Length after the
+// allowlisted redirect hop), then a Range: bytes=0-0 GET whose
+// Content-Range total (or a full-response Content-Length when the
+// origin ignores Range) provides the size. Both requests use the SAME
+// configured client — the same redirect allowlist and hop bound the
+// real download obeys — and never read the body. ok=false means the
+// size could not be determined; callers must treat that as unknown.
+func (m *Manager) probeAssetSize(ctx context.Context) (size int64, ok bool) {
+	pctx, cancel := context.WithTimeout(ctx, assetSizeProbeTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(pctx, http.MethodHead, m.pack.URL, nil)
+	if err != nil {
+		return 0, false
+	}
+	resp, err := m.opts.client.Do(req)
+	if err == nil {
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusOK && resp.ContentLength > 0 {
+			return resp.ContentLength, true
+		}
+	}
+
+	// Fallback: a one-byte ranged GET. The body is never read; the size
+	// comes from the headers alone (Content-Range total, or the
+	// Content-Length of the full response when Range is unsupported).
+	req2, err := http.NewRequestWithContext(pctx, http.MethodGet, m.pack.URL, nil)
+	if err != nil {
+		return 0, false
+	}
+	req2.Header.Set("Range", "bytes=0-0")
+	resp2, err := m.opts.client.Do(req2)
+	if err != nil {
+		return 0, false
+	}
+	defer resp2.Body.Close()
+	switch resp2.StatusCode {
+	case http.StatusPartialContent:
+		// Content-Range: bytes 0-0/12345 → 12345.
+		if cr := resp2.Header.Get("Content-Range"); cr != "" {
+			if total, perr := parseContentRangeTotal(cr); perr == nil && total > 0 {
+				return total, true
+			}
+		}
+		if resp2.ContentLength > 0 {
+			// A 206 whose Content-Length is the full size (rare).
+			return resp2.ContentLength, true
+		}
+	case http.StatusOK:
+		// The origin ignored Range: the full-response Content-Length IS
+		// the asset size; the body is closed unread — one byte at most
+		// may be buffered by the transport before the close propagates.
+		if resp2.ContentLength > 0 {
+			return resp2.ContentLength, true
+		}
+	}
+	return 0, false
+}
+
+// parseContentRangeTotal parses "bytes 0-0/TOTAL" (and the asterisk
+// form "bytes */TOTAL") into TOTAL.
+func parseContentRangeTotal(cr string) (int64, error) {
+	// Strip the unit prefix and split on the last '/'.
+	i := strings.LastIndexByte(cr, '/')
+	if i < 0 {
+		return 0, fmt.Errorf("mediatools: malformed content-range %q", cr)
+	}
+	totalStr := strings.TrimSpace(cr[i+1:])
+	if totalStr == "*" {
+		return 0, fmt.Errorf("mediatools: unsized content-range %q", cr)
+	}
+	var total int64
+	if _, err := fmt.Sscanf(totalStr, "%d", &total); err != nil || total <= 0 {
+		return 0, fmt.Errorf("mediatools: malformed content-range total in %q", cr)
+	}
+	return total, nil
 }
 
 // Install downloads, verifies and installs the pinned pack. It blocks
@@ -437,6 +582,13 @@ func (m *Manager) download(ctx context.Context) (string, error) {
 	m.downloaded = 0
 	m.bps = 0
 	m.progMu.Unlock()
+	// Run 47455975180 (task §4): the transfer-time Content-Length is the
+	// authoritative size of THIS download; it supersedes any probed
+	// value (the asset can rotate upstream between check and download).
+	m.mu.Lock()
+	m.assetBytes = resp.ContentLength
+	m.assetKnown = resp.ContentLength > 0
+	m.mu.Unlock()
 
 	var written int64
 	start := time.Now()

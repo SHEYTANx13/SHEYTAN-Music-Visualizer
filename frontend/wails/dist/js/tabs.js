@@ -151,8 +151,19 @@ export function activateTab(destID, options) {
     }
     state.activeDest = destID;
     hideTip();
+    let activeBtn = null;
     for (const btn of strip.querySelectorAll(".tab")) {
         btn.classList.toggle("active", btn.dataset.dest === destID);
+        if (btn.dataset.dest === destID) activeBtn = btn;
+    }
+    /* RUN 47455975180 (task §3): the strip is one non-wrapping,
+     * horizontally scrollable line. When the active destination
+     * changes, bring its tab into view so the selected tab is always
+     * visible — keyboard/touch/programmatic activation included.
+     * 'nearest' never forces a scroll when already visible, and it is
+     * not a layout-affecting smooth scroll (reduced-motion safe). */
+    if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+        activeBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
     for (const pane of document.querySelectorAll(".pane")) {
         const willShow = pane.dataset.dest === destID;
@@ -188,8 +199,6 @@ export function renderDescriptions(destinations) {
         ["dna-desc", "songdna"],
         ["mesh-desc", "mesh"],
         ["export-desc", "export"],
-        ["requirements-desc", "requirements"],
-        ["systemfiles-desc", "system-files"],
         ["settings-desc", "settings"],
         ["diagnostics-desc", "diagnostics"],
     ];

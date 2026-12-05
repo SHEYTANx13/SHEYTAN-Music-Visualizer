@@ -102,6 +102,18 @@ func dnaMap(dna *songdna.DNA) map[string]any {
 		"glowIntensity":   dna.GlowIntensity,
 		"spectrumTilt":    dna.SpectrumTilt,
 		"descriptor":      dna.Descriptor,
+		// Run-47455975180 (task §5): per-attribute evidence confidence —
+		// the same verbatim projection rule: values are the measured
+		// evidence assessment from the analysis document, nothing invented.
+		"confidence": map[string]any{
+			"tempo":      dna.Confidence.Tempo,
+			"key":        dna.Confidence.Key,
+			"brightness": dna.Confidence.Brightness,
+			"punchiness": dna.Confidence.Punchiness,
+			"warmth":     dna.Confidence.Warmth,
+			"loudness":   dna.Confidence.Loudness,
+			"signal":     dna.Confidence.Signal,
+		},
 	}
 }
 

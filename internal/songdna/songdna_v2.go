@@ -20,10 +20,16 @@ import (
 // is missing).
 func DeriveFromAnalysis(fingerprint string, full *dsp.Analysis, userSeed uint64) *DNA {
 	if full == nil || full.Legacy == nil {
-		return Derive(fingerprint, nil, userSeed)
+		d := Derive(fingerprint, nil, userSeed)
+		d.Confidence = computeConfidence(nil, nil)
+		return d
 	}
 	d := Derive(fingerprint, full.Legacy, userSeed)
 	d.Version = Version
+	// Per-attribute evidence confidence (task §5): computed from the
+	// SAME measured document the features come from, never a separate
+	// guess. Legacy-only paths keep the weaker-evidence variant.
+	d.Confidence = computeConfidence(full, full.Legacy)
 
 	// Punchiness from measured kick-class transients (density of
 	// low-band transients), not just the legacy bass field.
