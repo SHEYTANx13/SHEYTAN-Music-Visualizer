@@ -1,5 +1,43 @@
 # Changelog
 
+## Run 47362866394 repair — build matrix root causes fixed: whole-tree gofmt gate failure (one spaces-indented test file), macOS hosted-runner loss classified as infrastructure, packaging-script exec-bit contract restored (2026-12-04)
+
+- **Root cause 1 — gofmt-verify failed on build-linux AND build-windows (CONFIRMED, shared)**:
+  `internal/studio/creation_test.go` (new in the run-47039864151 candidate) was authored with space
+  indentation, and the platform gates run the WHOLE-TREE check `gofmt -l .` from the repo root
+  (`scripts/build/build-linux.sh`, `scripts/build/build-macos.sh`, `scripts/build/build-windows.ps1`),
+  so both lanes failed gofmt-verify at commit 406d60f while every later gate in the same jobs stayed
+  green. Fixed by running the canonical formatter (`gofmt -w`); the diff is whitespace-only
+  (208/208 lines reindented, `git diff -w` empty). Lesson recorded in docs/ai-notes.md: local
+  pre-flights must use the repo's canonical whole-tree check (`gofmt -l .` or
+  `scripts/build/build-linux.sh --mode preflight`), never a narrower scope.
+- **Root cause 2 — build-macos "runner lost mid-job" (infrastructure, NO code change)**: the job was
+  never acquired by a hosted runner (no logs uploaded, job-log API 404, log-part artifact missing) —
+  the GitHub-wide macOS hosted-runner acquisition incident class of early November 2026
+  (actions/runner#4833; community discussions #211885, #212069, #186208). NOT a workflow defect: the
+  same `macos-26` label succeeded in run 47039864151, `cancel-in-progress` is false, and the
+  60-minute timeout was never reached. Recovery is the owner's rerun of the failed job(s).
+- **Fail-closed machinery behaved correctly (verified from the run's evidence, unchanged)**:
+  collect-logs exited rc=1 = "incomplete coverage" (the missing build-macos log source; contract in
+  build.yml and docs/ci.md); final-verdict EXECUTED the verdict script this time — the
+  run-47039864151 checkout fix works (6 s verdict vs the previous exit-127 at 4 s) — and correctly
+  went red; publish-products was skipped by its all-success condition. build-android SUCCEEDED (the
+  collector's API-conclusion pass emitted "did not succeed" records only for linux and macos).
+- **Latent validation repair (pre-existing, NOT a run-47362866394 gate cause)**:
+  `scripts/build/package-macos-app.sh` carried index mode 100644 since 7dfdb45, failing the P12-M2
+  contract of `scripts/ci/tests/test-package-gates.sh` ("packaging script is executable") on every
+  local preflight; surfaced by this run's canonical `build-linux.sh --mode preflight` verification.
+  Mode restored to 100755 (commit the mode change with the next push). No hosted lane runs this
+  fixture (the hosted preflight job was removed in run 46255704023; the linux desktop lane owns the
+  hosted gates), so this defect never caused a hosted red gate.
+- **Verification (local, this run)**: `gofmt -l .` clean at the final state; full suite
+  `go test -tags goffi_static -count=1 ./...` 45 packages ok; `go vet` clean on the affected
+  packages; verdict matrix 33/33 + verdict-expression + publish-artifact-names + expression-syntax
+  fixtures PASS; Wails-Debugger validate + selftest PASS; 5 desktop cross-compiles
+  (linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64) OK; preflight pass=11
+  fail=0 (6 pwsh checks NOT RUN — no pwsh on this host). Hosted rerun NOT performed (no push
+  authorized) — the next hosted run owns the actual green.
+
 ## Run 47039864151 repair + creation workflow run — final-verdict job fixed (missing checkout → hosted exit 127), the persistent top box removed completely, FFmpeg/FFprobe installed-vs-available per-component update display, pre-generation video setup (aspect/resolution/FPS/quality/remark) with the remark as real generation input (2026-12-04)
 
 - **Final CI gate (addendum §3)**: run 47039864151 (run #30, the push of the previous

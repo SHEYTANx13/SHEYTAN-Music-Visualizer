@@ -1410,3 +1410,27 @@ Concise facts for the next agent; full details in `CHANGELOG.md` and
 - Portrait dimension convention: resolution class names the WIDTH for portrait
   aspects (9:16 1080p = 1080x1920), the HEIGHT for landscape/square — keep the
   Dimensions fixtures in sync when extending the catalog.
+
+## Session record — run 47362866394 repair (2026-12-04)
+
+- The gofmt gate is WHOLE-TREE (`gofmt -l .` from the repo root — the same command in
+  build-linux.sh, build-macos.sh and build-windows.ps1). A narrower local check (e.g.
+  `gofmt -l internal/`) is NOT equivalent: run 47362866394 failed both desktop lanes because one
+  new test file (`internal/studio/creation_test.go`, run-47039864151 candidate) was authored with
+  spaces. ALWAYS pre-flight Go changes with `scripts/build/build-linux.sh --mode preflight` —
+  toolchain report + whole-tree gofmt + tidy -diff + mod verify + the package-gate fixtures — it
+  is the exact hosted static-gate mirror and it catches this whole class.
+- `scripts/build/package-macos-app.sh` must keep index mode 100755 (P12-M2 contract,
+  test-package-gates.sh). It was added as 644 in 7dfdb45, so every local preflight since then
+  carried the latent FAIL; hosted lanes never saw it (preflight-only fixture, hosted preflight job
+  removed in run 46255704023). The bit is restored locally — commit the mode change with the next
+  push.
+- macOS hosted-runner "not acquired / runner lost mid-job" is a GitHub-side incident class
+  (Nov 2026: actions/runner#4833, community discussions #211885/#212069/#186208). Do not chase the
+  label: `macos-26` succeeded in run 47039864151 and `cancel-in-progress` is false. Recovery =
+  rerun the failed job(s), possibly at a later time.
+- The collector's exit codes are the fail-closed contract: 0 complete / 1 incomplete coverage
+  (missing log sources) / 2 hard error / 3 required job failed. Run 47362866394's collect-logs
+  rc=1 (missing build-macos log part) and the red final-verdict were CORRECT behavior — the
+  run-47039864151 checkout fix executed the verdict script (6 s) and it failed closed. Never
+  adjust these to look green.
