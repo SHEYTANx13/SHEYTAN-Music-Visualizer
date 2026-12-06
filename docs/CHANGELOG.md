@@ -1,5 +1,65 @@
 # Changelog
 
+## Run 47535895936 — build-windows + build-macos go-test root cause (host-platform-dependent mediatools fixtures) fixed and regression-proven, Template tab rebuilt as a compact card grid with a secondary details panel, honest command success contract (2026-12-06)
+
+- **CI recovery — run 47535895936 (BETA #33) build-windows AND build-macos both failed inside
+  their `Build and verify <platform> desktop app` steps while build-linux and build-android stayed
+  green (root cause CONFIRMED by reproduction on the pristine b56b49c tree)**: the six asset-size
+  fixtures added in run 47455975180 (`internal/mediatools/manager_assetsize_test.go`) build
+  managers whose test manifests carry ONLY the `linux/amd64` pack but never pin the package's
+  platform indirection — unlike every pre-existing fixture in `manager_test.go`, which pins
+  `runtimeGOOS, runtimeArch = "linux", "amd64"` precisely because the test pack is linux/amd64.
+  On the hosted windows-latest and darwin-arm64 runners `New()` resolves the HOST platform,
+  `PackFor` finds no pack, the manager enters `StateUnsupportedPlatform` with `m.err` set, and
+  every fixture dies at its first `CheckForUpdate`/`Install` — failing the whole go-test gate on
+  both lanes. The previous session verified only on a linux/amd64 host and was structurally blind
+  to the class; the hosted lanes caught it. Fix: the shared `pinTestPlatform(t)` helper (same
+  convention as the pre-existing fixtures) is applied in `assetManager` (covers four fixtures) and
+  in `TestCheckForUpdateReadyNeedsNoSize` (its own `New`), plus a NEW regression fixture
+  `TestAssetSizeFixturesIndependentOfHostPlatform` that simulates a windows/amd64 host around the
+  same helper path — it FAILS on ANY host against the pre-fix code (reproduced in a b56b49c
+  worktree with the exact hosted message
+  `mediatools: no pinned media-tool pack for windows/amd64 (supported: linux/amd64)`) and passes
+  post-fix on every host, so the class can never silently return. Assertions of the original
+  fixtures are unchanged. Evidence reconciliation: run #33's job matrix (windows step 10 / macos
+  step 8 / linux + android green), the #32 baseline (both lanes green on 5d57012, whose tree does
+  not contain the fixtures), gofmt/vet clean on linux+windows+darwin targets, and both BtbN
+  pinned URLs probed HTTP 200 (asset rotation REFUTED as a cause).
+- **Template tab repair (task §4)**: in the running app every preset card measured 260 x 1132 px
+  — taller than the viewport, so each option consumed more than a full page (the inline
+  six-pair `key=value` parameter line wrapped inside the narrow card). The pane is now a compact
+  board: a scannable card grid (`auto-fill, minmax(200px, 1fr)`, cards 242 x 65 px measured at
+  1600x900; one column at 760 px with zero horizontal overflow) plus a bounded secondary details
+  panel (`max-height 440px`, own scroll) that carries the FULL real configuration (every scalar
+  field verbatim; objects summarized as "(composed)"; unset text fields omitted — 0 and false
+  stay), a single Apply button and a live status line. Cards are real buttons: native Tab/Enter
+  activation (verified with trusted key events), global :focus-visible ring, `aria-pressed`
+  selection state mirrored by the details panel, and an "applied" marker set only after the
+  backend confirms. Selecting a card changes NOTHING until Apply (the same
+  `visualizer.preset.apply` command as before — unrelated settings untouched); a still-existing
+  selection survives refreshes; the empty catalog state is explicit. The Home workflow quick list
+  shares `.preset-list` and keeps its inline layout with its parameter line now clamped to two
+  lines (measured 114 px per item). `runCommand` now resolves with an honest success boolean
+  (backwards compatible — existing callers ignore it) so the UI never marks a failed apply as
+  applied; the error surface stays exactly where it was.
+- **Diagnostic capture (LOG-57)**: the media-tools update check was silent in the central
+  diagnostic record — a failed size probe (a dependency/network operation) was visible only in the
+  UI's unknown-size detail, never in the log. `internal/mediatools/manager.go` now emits exactly
+  ONE bounded structured record per check (never per probe request) through `Options.Logger` when
+  injected, falling back to the process-default slog logger — which the app wires to its central
+  runtime log (`cmd/app-wails` main.go `SetAsDefault`), so the record lands in the same central
+  channel the facade uses, with no second logging system: `size-resolved` (Info, with the byte
+  count), `size-unknown` (Warn, with an actionable reason) or `ready-no-download-needed` (Info,
+  with the installed version). Three new fixtures in `internal/mediatools/manager_diag_test.go`
+  capture the slog stream and prove the record is actually written — exactly one record per check,
+  the right level, component, operation, outcome and payload — for all three paths.
+- **CI-49 exec bit (third loss, owner action REQUIRED)**: `scripts/build/package-macos-app.sh`
+  is mode 100644 in pushed HEAD b56b49c AGAIN (the previous session's 100755 fix was not part of
+  the owner's push, exactly as in 5d57012). Re-applied locally via
+  `git update-index --chmod=+x` — the owner MUST commit the mode change this time or the mode-bit
+  check stays violated in the pushed tree.
+
+
 ## Run 47455975180 — CI recovery (studio test deadline outlier aligned to the 60 s package contract), Requirements and System Files tabs removed from navigation, one-line non-wrapping tab strip, authoritative download size at update-check time, per-attribute evidence-based Song DNA confidence (2026-12-05)
 
 - **CI recovery — the hosted go-test failure on `TestStudioJobsOverviewExposesLanes` (root cause

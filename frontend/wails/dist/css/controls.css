@@ -36,23 +36,58 @@ button:disabled {
     cursor: not-allowed;
 }
 
+/* ------------------------------------------------------------------ */
+/* Templates (run 47535895936): compact card grid + secondary details  */
+/* panel. No option ever expands into a full-page section; the full    */
+/* parameter set lives only in the bounded details panel.             */
+/* ------------------------------------------------------------------ */
+.preset-board {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+
 .preset-list {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
 }
 
 .preset-item {
+    margin: 0;
+}
+
+/* Cards are real buttons: native keyboard activation and the global
+   :focus-visible ring apply; the pressed (selected) state is the
+   product's infernal-red inset ring, never color alone (the card also
+   keeps its name text and the details panel mirrors the selection). */
+.preset-card {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    width: 100%;
+    min-height: 64px;
+    padding: 10px 12px;
+    text-align: left;
     background: var(--c-surface-deepCharcoal);
     border: 1px solid var(--c-line-divider);
     border-radius: var(--radius-md);
-    padding: 8px 12px;
+    color: var(--c-text-primary);
+}
+
+.preset-card:hover:not(:disabled) {
+    background: var(--c-surface-deepCharcoal);
+    border-color: var(--c-accent-emberHighlight);
+}
+
+.preset-card[aria-pressed="true"] {
+    border-color: var(--c-accent-infernalRed);
+    box-shadow: inset 0 0 0 1px var(--c-accent-infernalRed);
 }
 
 .preset-name {
@@ -62,7 +97,79 @@ button:disabled {
 .preset-mode {
     color: var(--c-text-secondary);
     font-size: 12px;
-    flex: 1;
+}
+
+.preset-applied {
+    color: var(--c-status-success);
+    font-size: 11.5px;
+}
+
+.preset-details {
+    border: 1px solid var(--c-line-divider);
+    border-radius: var(--radius-lg);
+    background: var(--c-surface-volcanic);
+    padding: 12px 14px;
+    max-height: 440px;
+    overflow-y: auto;
+}
+
+.preset-details-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.preset-details-head h3 {
+    margin: 0;
+}
+
+.preset-details-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+.preset-details-empty {
+    margin: 0;
+    color: var(--c-text-secondary);
+}
+
+/* The Home workflow quick list shares .preset-list and keeps its inline
+   head + parameter line; the line is clamped so no Home item can grow
+   into a full-page block either. */
+.preset-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.preset-params {
+    margin-top: 4px;
+    font-size: 11.5px;
+    color: var(--c-text-secondary);
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* Compact presentation: the board stacks, the details panel stays
+   bounded so the grid remains the primary scannable surface. */
+@media (max-width: 1023px) {
+    .preset-board {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .preset-details {
+        max-height: 320px;
+    }
 }
 
 .settings-group {

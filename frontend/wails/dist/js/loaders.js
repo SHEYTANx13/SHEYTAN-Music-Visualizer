@@ -140,61 +140,191 @@ export async function loadPresets() {
     state.presets = data.presets || [];
     setText($("templates-note"),
         "Applying a preset reconfigures the shared visualizer catalog the renderers consume. The live frame preview and user-authored 3D template packs stay native-shell surfaces; this pane edits nothing silently.");
-    const list = $("preset-list");
-    if (!list) return;
-    const clear = (node) => {
-        while (node && node.firstChild) node.removeChild(node.firstChild);
-    };
-    clear(list);
-    for (const p of state.presets) {
-        const li = document.createElement("li");
-        li.className = "preset-item";
-        const head = document.createElement("div");
-        head.className = "preset-head";
-        const name = document.createElement("span");
-        name.className = "preset-name";
-        name.textContent = String(p.name);
-        const mode = document.createElement("span");
-        mode.className = "preset-mode";
-        mode.textContent = p.config && p.config.mode ? String(p.config.mode) : "";
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = "Apply";
-        btn.dataset.command = "visualizer.preset.apply";
-        btn.addEventListener("click", () => {
-            if (presetApplyHandler) presetApplyHandler(p.name);
-        });
-        head.appendChild(name);
-        head.appendChild(mode);
-        head.appendChild(btn);
-        li.appendChild(head);
-        // Real preset parameters, verbatim from the backend catalog:
-        // scalar config values rendered as text, nothing invented.
-        const params = document.createElement("div");
-        params.className = "preset-params";
-        params.textContent = presetParamTextLocal(p.config);
-        li.appendChild(params);
-        list.appendChild(li);
-    }
+    renderPresetBoard();
 }
 
-/* presetParamText renders the real scalar fields of a preset config as
- * one bounded text line ("key=value" pairs). Objects and arrays are
- * summarized as "(composed)" so the line never explodes. */
-function presetParamTextLocal(config) {
-    if (!config || typeof config !== "object") return "";
-    const parts = [];
-    for (const [k, v] of Object.entries(config)) {
-        if (k === "name") continue;
-        if (v === null || v === undefined) continue;
-        if (typeof v === "object") {
-            parts.push(k + "=(composed)");
-        } else {
-            parts.push(k + "=" + String(v));
+/* Run 47535895936 Template-tab repair: the pane is a compact card grid
+ * plus a secondary details panel. Selection is presentation-only (it
+ * never configures anything); Apply is the only mutating action and
+ * goes through the same visualizer.preset.apply command as before, so
+ * unrelated settings are never touched by merely browsing templates. */
+let selectedPresetName = null;
+let appliedPresetName = null;
+let presetApplyWired = false;
+
+/* Mode display names mirror the product catalog's own names for the
+ * stable mode ids (internal/visualizer config.go); an unknown id falls
+ * back to the raw id — never invented data. */
+const presetModeLabels = {
+    bars: "Spectrum Bars",
+    radial: "Radial Spectrum",
+    waveform: "Waveform / Oscilloscope",
+    particles: "Particle Field",
+    spectrogram: "Spectrogram Waterfall",
+    tunnel: "Geometric Pulse Tunnel",
+    ribbons: "Stereo Wave Ribbons",
+    bloom: "Frequency Bloom",
+};
+
+const presetParamLabels = {
+    sensitivity: "Sensitivity",
+    smoothing: "Smoothing",
+    glow: "Glow",
+    palette: "Palette",
+    particleDensity: "Particle density",
+    spectrumTilt: "Spectrum tilt",
+    pulseResponse: "Pulse response",
+    motionStyle: "Motion style",
+    variationSeed: "Variation seed",
+    backgroundLayer: "Background layer",
+    backgroundIntensity: "Background intensity",
+    backgroundImageId: "Background image",
+    showTitle: "Show title",
+    titleText: "Title text",
+    subtitleText: "Subtitle text",
+    showWatermark: "Show watermark",
+    bassImpact: "Bass impact",
+    transientIntensity: "Transient intensity",
+    vocalSensitivity: "Vocal sensitivity",
+    stereoWidth: "Stereo width",
+};
+
+function presetModeLabel(config) {
+    const mode = config && config.mode ? String(config.mode) : "";
+    if (!mode) return "";
+    return presetModeLabels[mode] || mode;
+}
+
+/* renderPresetBoard rebuilds the card grid and the details panel. Cards
+ * are real buttons (native keyboard + focus visibility); selection is
+ * exposed as aria-pressed; the full configuration lives ONLY in the
+ * compact details panel, so a card can never grow into a full-page
+ * section. A still-existing selection survives refreshes. */
+function renderPresetBoard() {
+    const list = $("preset-list");
+    if (!list) return;
+    const catalogEmpty = $("preset-catalog-empty");
+    const detailsEmpty = $("preset-details-empty");
+    const body = $("preset-details-body");
+    list.textContent = "";
+    if (catalogEmpty) catalogEmpty.hidden = state.presets.length > 0;
+    if (state.presets.length === 0) {
+        selectedPresetName = null;
+        if (body) body.hidden = true;
+        if (detailsEmpty) {
+            detailsEmpty.hidden = false;
+            setText(detailsEmpty, "No templates are available.");
         }
-        if (parts.length >= 6) break;
+        return;
     }
-    return parts.join("  ");
+    if (!state.presets.some((p) => String(p.name) === selectedPresetName)) {
+        selectedPresetName = String(state.presets[0].name);
+    }
+    for (const p of state.presets) {
+        const name = String(p.name);
+        const li = document.createElement("li");
+        li.className = "preset-item";
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "preset-card";
+        card.dataset.preset = name;
+        card.setAttribute("aria-pressed", name === selectedPresetName ? "true" : "false");
+        const nameEl = document.createElement("span");
+        nameEl.className = "preset-name";
+        nameEl.textContent = name;
+        const modeEl = document.createElement("span");
+        modeEl.className = "preset-mode";
+        modeEl.textContent = presetModeLabel(p.config);
+        card.appendChild(nameEl);
+        card.appendChild(modeEl);
+        if (name === appliedPresetName) {
+            const applied = document.createElement("span");
+            applied.className = "preset-applied";
+            applied.textContent = "applied";
+            card.appendChild(applied);
+        }
+        card.addEventListener("click", () => {
+            if (selectedPresetName === name) return;
+            selectedPresetName = name;
+            for (const el of list.querySelectorAll(".preset-card")) {
+                el.setAttribute("aria-pressed", el.dataset.preset === name ? "true" : "false");
+            }
+            renderPresetDetails();
+        });
+        li.appendChild(card);
+        list.appendChild(li);
+    }
+    wirePresetApplyOnce();
+    renderPresetDetails();
+}
+
+/* renderPresetDetails fills the secondary panel with the FULL real
+ * configuration of the selected template: every scalar field verbatim
+ * from the backend catalog; objects and arrays are summarized as
+ * "(composed)"; nothing is invented or hidden. */
+function renderPresetDetails() {
+    const body = $("preset-details-body");
+    const detailsEmpty = $("preset-details-empty");
+    const status = $("preset-details-status");
+    const p = (state.presets || []).find((x) => String(x.name) === selectedPresetName);
+    if (!p) {
+        if (body) body.hidden = true;
+        if (detailsEmpty) detailsEmpty.hidden = false;
+        return;
+    }
+    if (detailsEmpty) detailsEmpty.hidden = true;
+    if (!body) return;
+    body.hidden = false;
+    setText($("preset-details-name"), String(p.name));
+    setText($("preset-details-mode"), presetModeLabel(p.config));
+    const dl = $("preset-details-params");
+    if (dl) {
+        dl.textContent = "";
+        const config = p.config && typeof p.config === "object" ? p.config : {};
+        for (const [k, v] of Object.entries(config)) {
+            if (k === "name") continue;
+            if (v === null || v === undefined) continue;
+            // An empty string is a field the template leaves unset; a
+            // bounded panel stays scannable, so unset text fields are
+            // omitted (0 and false are REAL values and stay).
+            if (typeof v === "string" && v.trim() === "") continue;
+            const dt = document.createElement("dt");
+            dt.textContent = presetParamLabels[k] || k;
+            const dd = document.createElement("dd");
+            dd.textContent = typeof v === "object" ? "(composed)" : String(v);
+            dl.appendChild(dt);
+            dl.appendChild(dd);
+        }
+    }
+    if (status) {
+        setText(status, String(p.name) === appliedPresetName
+            ? "Currently applied."
+            : "Selection only — nothing changes until you apply.");
+    }
+    const apply = $("cmd-preset-apply");
+    if (apply) apply.disabled = String(p.name) === appliedPresetName;
+}
+
+/* wirePresetApplyOnce binds the single details-panel Apply button. The
+ * handler is injected by commands.js (wireApplyPresetButtons); it now
+ * resolves with the command's honest success boolean, so the applied
+ * marker is only set when the backend actually applied the preset. */
+function wirePresetApplyOnce() {
+    const apply = $("cmd-preset-apply");
+    if (!apply || presetApplyWired) return;
+    presetApplyWired = true;
+    apply.addEventListener("click", () => {
+        const p = (state.presets || []).find((x) => String(x.name) === selectedPresetName);
+        if (!p || !presetApplyHandler) return;
+        const res = presetApplyHandler(String(p.name));
+        if (res && typeof res.then === "function") {
+            res.then((ok) => {
+                if (ok === false) return; // failed: runCommand owns the error surface
+                appliedPresetName = String(p.name);
+                renderPresetBoard();
+            });
+        }
+    });
 }
 
 export async function loadCommands() {

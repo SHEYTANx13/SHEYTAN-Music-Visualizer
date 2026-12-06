@@ -74,6 +74,7 @@ export async function runCommand(id, args) {
         if (id === "diagnostics.export") setStatus("diagnostics: bundle written — attach it to your bug report");
         // Panes that show command-adjacent state refresh lazily via the
         // 2 s transport tick and their own loaders; nothing faked here.
+        return true; // honest success (run 47535895936: callers may surface it)
     } catch (err) {
         showAPIError(err.message);
         setStatus(`command failed: ${id} — ${err.message}`);
@@ -82,6 +83,7 @@ export async function runCommand(id, args) {
         if (id === "import.audio") {
             try { await loadLibrary(); } catch { /* already surfaced */ }
         }
+        return false; // honest failure — the error surface above owns the message
     }
 }
 

@@ -19,11 +19,27 @@ import (
 	"testing"
 )
 
+// pinTestPlatform pins the manager's platform resolution to linux/amd64
+// - the only platform the test manifests in this file carry - for the
+// duration of one test. Run 47535895936 root cause: without the pin,
+// the fixtures below resolved the HOST platform (windows/amd64 on
+// build-windows, darwin/arm64 on build-macos), PackFor found no pack
+// and New failed the manager, failing the whole go-test gate on both
+// lanes while build-linux stayed green. The pin follows the same
+// convention as the pre-existing fixtures in manager_test.go.
+func pinTestPlatform(t *testing.T) {
+	t.Helper()
+	oldGOOS, oldArch := runtimeGOOS, runtimeArch
+	runtimeGOOS, runtimeArch = "linux", "amd64"
+	t.Cleanup(func() { runtimeGOOS, runtimeArch = oldGOOS, oldArch })
+}
+
 // assetManager builds a Manager pinned to a custom handler with the
 // standard linux/amd64 test pack and injectable verification. archive
 // may be nil (no servable body needed).
 func assetManager(t *testing.T, handler http.HandlerFunc) *Manager {
 	t.Helper()
+	pinTestPlatform(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(handler))
 	t.Cleanup(srv.Close)
 	pack := testPack()
@@ -159,6 +175,7 @@ func TestCheckForUpdateClearsStaleAssetSize(t *testing.T) {
 // A ready installation needs no download: no size is probed at all
 // (and no unknown detail is attached — nothing is applicable).
 func TestCheckForUpdateReadyNeedsNoSize(t *testing.T) {
+	pinTestPlatform(t)
 	// Build the installable archive for the pinned pack FIRST so its
 	// digest can be pinned in the manifest (Install verifies it).
 	pack := testPack()
@@ -232,6 +249,35 @@ func TestCheckForUpdateReadyNeedsNoSize(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&probes); got != probesBefore {
 		t.Fatalf("the ready check must not probe the asset at all: %d metadata requests appeared", got-probesBefore)
+	}
+}
+
+// Run 47535895936 regression: the fixtures above must not depend on the
+// HOST platform. This simulates a windows/amd64 host - the platform the
+// hosted build-windows lane actually runs on - around the SAME helper
+// path every other fixture uses: with the platform pin inside
+// assetManager, the manager still resolves the linux/amd64 test pack
+// and the probe still answers. Pre-fix this fixture fails on ANY host,
+// because New resolves the simulated windows host and finds no pack.
+func TestAssetSizeFixturesIndependentOfHostPlatform(t *testing.T) {
+	oldGOOS, oldArch := runtimeGOOS, runtimeArch
+	runtimeGOOS, runtimeArch = "windows", "amd64"
+	t.Cleanup(func() { runtimeGOOS, runtimeArch = oldGOOS, oldArch })
+	const assetLen = 4242
+	m := assetManager(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Length", "4242")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	snap, err := m.CheckForUpdate(context.Background())
+	if err != nil {
+		t.Fatalf("check on simulated non-linux host: %v", err)
+	}
+	if !snap.AssetSizeKnown || snap.AssetBytes != assetLen {
+		t.Fatalf("probe on simulated non-linux host: known=%v bytes=%d want %d", snap.AssetSizeKnown, snap.AssetBytes, assetLen)
 	}
 }
 

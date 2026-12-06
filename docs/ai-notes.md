@@ -1437,6 +1437,43 @@ Concise facts for the next agent; full details in `CHANGELOG.md` and
 
 ---
 
+## Session record — 2026-12-06 (run 47535895936 repair, delivered as source ZIP + notemv.md)
+
+Concise facts for the next agent; full details in `CHANGELOG.md` and
+`docs/REQUIREMENTS-TRACEABILITY.md` (CI-52, UI-56).
+
+- Run 47535895936 (BETA #33, the owner's push of the previous session's candidate as b56b49c):
+  build-windows AND build-macos failed inside their build-script steps; build-linux and
+  build-android were GREEN (the run-47455975180 studio-test fix held). Root cause CONFIRMED by
+  reproduction: the new mediatools asset-size fixtures build linux/amd64-only test manifests
+  WITHOUT pinning runtimeGOOS/runtimeArch, so on windows/darwin hosts New() fails with
+  "no pinned media-tool pack for <host>" and the whole-suite go-test gate fails both lanes.
+  The pristine-b56b49c worktree run of the new regression fixture reproduces the exact hosted
+  message on any host. Fixed via the shared pinTestPlatform helper (the pre-existing
+  manager_test.go convention) + TestAssetSizeFixturesIndependentOfHostPlatform. LESSON for every
+  future fixture: a test manifest that only carries linux/amd64 MUST pin the platform
+  indirection, or the fixture is host-platform-dependent and will redden exactly the lanes this
+  repository ships on.
+- Template tab: the old pane rendered each preset as a 260x1132 px block (parameter text wrapped
+  inside narrow cards). Rebuilt as a compact card grid + bounded details panel, verified in the
+  REAL running UI through a headless harness (real service + embedded frontend on localhost,
+  agent-browser): 242x65 px cards, no pane scroll at 1600x900, one column at 760 px with no
+  horizontal overflow, trusted-keyboard selection, end-to-end Apply, console clean. The harness
+  lives in work/uiharness (session tooling, NOT shipped in the ZIP) — the pattern is reusable
+  for any future on-screen verification in a headless environment.
+- runCommand now resolves an honest success boolean (backwards compatible); the Template tab's
+  applied marker only appears after the backend confirms.
+- scripts/build/package-macos-app.sh is 100644 in pushed HEAD for the THIRD time — the exec-bit
+  fix keeps being lost at push. Re-applied locally; the owner MUST commit the mode change.
+- LOG-57: the media-tools update check now emits ONE bounded structured record per check
+  (size-resolved/size-unknown/ready) through Options.Logger or the process-default slog — the
+  app's central runtime log — proven by three slog-capture fixtures. The update-check dependency
+  probe is no longer silent in the diagnostics.
+- Hosted evidence limits hit this session: job logs/artifacts need auth (admin/401), the sandbox
+  egress IPs are api.github.com rate-limited, so the run's failure records were established from
+  the jobs API via a different egress + step-level conclusions + artifact listings + source-level
+  reproduction. No hosted raw log was readable; nothing hosted-green is claimed.
+
 ## Session record — 2026-12-05 (run 47455975180 repair, delivered as source ZIP + notemv.md)
 
 Concise facts for the next agent; full details in `CHANGELOG.md`,

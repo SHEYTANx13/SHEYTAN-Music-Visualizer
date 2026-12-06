@@ -293,6 +293,19 @@ func (m *Manager) Cancel() {
 	}
 }
 
+// logger returns the manager's diagnostic channel: the injected
+// Options.Logger when present, otherwise the process-default slog
+// logger. The app installs its central runtime log as the process
+// default (cmd/app-wails main.go: Log.SetAsDefault), so mediatools
+// diagnostics reach the same central record as the facade without a
+// second logging system. Never nil; never panics.
+func (m *Manager) logger() *slog.Logger {
+	if m.opts.Logger != nil {
+		return m.opts.Logger
+	}
+	return slog.Default()
+}
+
 // CheckForUpdate re-inspects the installed pack against the pinned
 // manifest and repairs the state (ready / update-available /
 // repair-needed). It performs no downloads. It performs no archive
@@ -336,9 +349,10 @@ func (m *Manager) CheckForUpdate(ctx context.Context) (Snapshot, error) {
 			m.detail = installed.Manifest.Version
 		}
 	}
-	state := m.state
+	state, detail := m.state, m.detail
 	m.mu.Unlock()
 
+	probed, probeSize := false, int64(0)
 	switch state {
 	case StateNotInstalled, StateUpdateAvailable, StateRepairNeeded:
 		if size, ok := m.probeAssetSize(ctx); ok {
@@ -347,6 +361,7 @@ func (m *Manager) CheckForUpdate(ctx context.Context) (Snapshot, error) {
 			m.assetKnown = true
 			m.assetDetail = ""
 			m.mu.Unlock()
+			probed, probeSize = true, size
 		} else {
 			m.mu.Lock()
 			m.assetBytes = 0
@@ -354,6 +369,33 @@ func (m *Manager) CheckForUpdate(ctx context.Context) (Snapshot, error) {
 			m.assetDetail = "download size unknown: the pinned asset's authoritative metadata could not be retrieved (the check still works; the size is shown when the download starts)"
 			m.mu.Unlock()
 		}
+	}
+	// Run 47535895936 diagnostics (LOG-57): the update check emits
+	// exactly ONE bounded structured record per check - never per
+	// probe request - so a failed dependency probe is investigatable
+	// from the central diagnostic record instead of being silent.
+	switch {
+	case state == StateReady:
+		m.logger().Info("mediatools: update check",
+			"component", "mediatools",
+			"operation", "update-check",
+			"state", string(state),
+			"outcome", "ready-no-download-needed",
+			"version", detail)
+	case probed:
+		m.logger().Info("mediatools: update check",
+			"component", "mediatools",
+			"operation", "update-check",
+			"state", string(state),
+			"outcome", "size-resolved",
+			"assetBytes", probeSize)
+	default:
+		m.logger().Warn("mediatools: update check",
+			"component", "mediatools",
+			"operation", "update-check",
+			"state", string(state),
+			"outcome", "size-unknown",
+			"reason", "pinned asset metadata unavailable (HEAD and ranged GET produced no usable size)")
 	}
 	m.notify()
 	return m.Snapshot(), nil

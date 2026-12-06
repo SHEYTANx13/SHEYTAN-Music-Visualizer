@@ -284,21 +284,11 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* Preset template parameters (real config values, text only).         */
+/* Preset templates (run 47535895936): the compact card grid, board     */
+/* and details panel are owned by controls.css; this block only keeps  */
+/* the Home workflow's inline parameter line adaptive-safe (clamped,   */
+/* tabular numerals) so no quick-list item can grow unbounded.         */
 /* ------------------------------------------------------------------ */
-
-.preset-item {
-    border: 1px solid var(--c-line-soft, var(--c-line, #555));
-    border-radius: var(--radius-md, 8px);
-    padding: 10px 12px;
-    margin-bottom: 8px;
-}
-
-.preset-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
 
 .preset-head .preset-name {
     flex: 1 1 auto;
@@ -306,11 +296,15 @@
 }
 
 .preset-params {
-    margin-top: 6px;
+    margin-top: 4px;
     font-size: 11.5px;
     color: var(--c-text-secondary);
     font-variant-numeric: tabular-nums;
     word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
 }
 
 /* ------------------------------------------------------------------ */

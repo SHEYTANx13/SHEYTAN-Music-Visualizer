@@ -412,7 +412,31 @@
         <section id="pane-templates" class="pane" data-dest="templates" hidden>
             <h2>Templates</h2>
             <p class="pane-desc" id="templates-desc"></p>
-            <ul id="preset-list" class="preset-list"></ul>
+            <!-- Run 47535895936 Template-tab repair: the catalog is a
+                 compact, scannable card grid; selecting a card only
+                 updates the details panel at the side (selection
+                 changes nothing until Apply), so no option ever
+                 expands into a full-page section. Cards are real
+                 buttons: keyboard, focus and selection states are
+                 native. -->
+            <div class="preset-board">
+                <ul id="preset-list" class="preset-list" aria-label="Visualizer templates"></ul>
+                <aside id="preset-details" class="preset-details">
+                    <p class="preset-details-empty" id="preset-details-empty">Select a template to see its configuration.</p>
+                    <div id="preset-details-body" hidden>
+                        <div class="preset-details-head">
+                            <h3 id="preset-details-name"></h3>
+                            <span id="preset-details-mode" class="preset-mode"></span>
+                        </div>
+                        <dl id="preset-details-params" class="kv"></dl>
+                        <div class="preset-details-actions">
+                            <button type="button" id="cmd-preset-apply" class="btn btn-primary" data-command="visualizer.preset.apply">Apply template</button>
+                            <span id="preset-details-status" class="note" role="status" aria-live="polite"></span>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+            <p class="note" id="preset-catalog-empty" hidden>No templates are available from the catalog.</p>
             <p class="note" id="templates-note"></p>
         </section>
 
