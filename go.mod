@@ -8,12 +8,12 @@ require (
 	github.com/ebitengine/oto/v3 v3.5.1
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0
-	github.com/gogpu/gputypes v0.9.1
+	github.com/gogpu/gputypes v0.9.2
 	github.com/gogpu/wgpu v0.34.15
 	github.com/jfreymuth/oggvorbis v1.0.6
 	github.com/llehouerou/go-mp3 v1.5.0
 	github.com/tphakala/go-flac v1.5.0
-	github.com/ulikunitz/xz v0.5.17
+	github.com/ulikunitz/xz v0.5.18
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/image v0.48.0
 	golang.org/x/mobile v0.0.0-20261117202452-47699113848a
