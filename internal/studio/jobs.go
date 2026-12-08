@@ -247,6 +247,16 @@ func (s *Studio) runAnalysisJob(ctx context.Context, h *jobs.JobHandle) {
 	} else {
 		dna = songdna.Derive(track.Fingerprint, res, seed)
 	}
+	// Run-47677074549 (mission section 4): resolve the per-generation
+	// variation seed BEFORE any studio lock is held. The resolve path
+	// takes its own short RLock (creation config) and reads the
+	// persisted generation document — it must NEVER run inside the
+	// s.mu critical section below (the studio RWMutex is not
+	// reentrant; RLock under Lock deadlocks the analysis lane).
+	// Locked seed > persisted generation seed > fresh crypto/rand
+	// seed; an entropy failure degrades to the un-varied plan with a
+	// note.
+	varSeed, varReason := s.resolveVariationSeed(track.Fingerprint)
 	s.mu.Lock()
 	s.dna = dna
 	// Per-track premade music-video world (run 45097038674 feature):
@@ -254,13 +264,16 @@ func (s *Studio) runAnalysisJob(ctx context.Context, h *jobs.JobHandle) {
 	// fingerprint. Legacy-only analyses keep a nil plan (the UI reports
 	// that honestly rather than building a world without measurements).
 	if full != nil {
-		if plan, perr := mvplan.Build(dna, full); perr == nil {
+		if plan, perr := mvplan.BuildWithVariation(dna, full, varSeed); perr == nil {
 			// Run-47039864151 (task addendum §6): the creation remark is
 			// REAL generation input — the parsed creative brief lands on
 			// the fresh plan BEFORE it is persisted, so the saved plan
 			// document (and every consumer) carries the user's
 			// direction. An unusable remark degrades to an honest note
 			// on the plan, never a silent drop.
+			if strings.TrimSpace(varReason) != "" {
+				plan.Notes = append(plan.Notes, varReason)
+			}
 			if strings.TrimSpace(s.creation.Remark) != "" {
 				if berr := plan.ApplyCreativeBrief(s.creation.Remark); berr != nil {
 					plan.Notes = append(plan.Notes, "creative brief not applied: "+berr.Error())

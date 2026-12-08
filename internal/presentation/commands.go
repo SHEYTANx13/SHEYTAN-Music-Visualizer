@@ -70,6 +70,10 @@ const (
 	// setup pre-fills the canonical export form so the export
 	// interface stays final review only.
 	CmdCreationSet CommandID = "creation.set"
+	// Run-47677074549 (mission section 4): the explicit per-generation
+	// variation action — rebuild the current world plan with a fresh
+	// crypto/rand variation seed (values stable; never rename).
+	CmdWorldPlanRegenerate CommandID = "worlds.plan.regenerate"
 )
 
 // Shortcut is a desktop keyboard binding for one command. Platforms

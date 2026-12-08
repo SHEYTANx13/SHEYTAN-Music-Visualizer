@@ -4,6 +4,37 @@ This page is the canonical reference for building the product locally and
 for understanding what every workflow gate proves. `readme.md` links here
 for the details; it does not duplicate them.
 
+
+## Publication policy: beta-optional publish gate (run 47677074549)
+
+The build workflow's required gates are exactly: build-windows,
+build-linux, build-macos, build-android and collect-logs, evaluated
+fail-closed by `scripts/ci/final-verdict.sh`. `publish-products` is the
+VERY LAST job and runs only after a green verdict. Run 47677074549
+showed the residual red path: every required gate green, yet the run
+went red because the publisher refused publication at candidate
+re-validation.
+
+Policy (the owner's explicit task order, documented here as canonical):
+
+- Publication itself stays FAIL-CLOSED: candidates that fail
+  `scripts/ci/validate-candidates.py` are never staged, never renamed,
+  never published as final products.
+- Default (beta): the refusal is recorded as BLOCKED — a `::warning`
+  annotation, the run summary, the durable
+  `ci-logs/publish-revalidation.log` and a dedicated
+  `publish-revalidation-attempt<N>` evidence artifact (uploaded with
+  `if: always()`) — the product uploads and the post-publication
+  cleanup are skipped (candidates remain visible), and the job exits 0
+  so the beta run is not red. BLOCKED is never reported as PASS.
+- Strict mode (`PUBLISH_STRICT=1` repository variable): the refusal
+  exits 1 and fails the job, the fail-closed release behavior.
+
+The re-validation body lives in `scripts/ci/publish-gate.sh` (the
+single authority), fixture-tested by
+`scripts/ci/tests/test-publish-beta-policy.sh` alongside the existing
+publication-contract fixtures.
+
 ## Build requirements
 
 | Platform | Toolchain | Required build tag | Notes |

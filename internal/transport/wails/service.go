@@ -135,6 +135,7 @@ var dispatchedCommands = []presentation.CommandID{
 	presentation.CmdAssetBackgroundSet,
 	presentation.CmdAssetBackgroundClear,
 	presentation.CmdCreationSet,
+	presentation.CmdWorldPlanRegenerate,
 	presentation.CmdQuit,
 }
 
@@ -860,6 +861,8 @@ func (s *SheytanService) runCommandDispatch(id string, argsJSON string) error {
 		return s.runAssetBackgroundClear()
 	case presentation.CmdCreationSet:
 		return s.runCreationSet(cmd, args)
+	case presentation.CmdWorldPlanRegenerate:
+		return s.runWorldPlanRegenerate(cmd)
 	case presentation.CmdQuit:
 		s.mu.Lock()
 		quit := s.quit

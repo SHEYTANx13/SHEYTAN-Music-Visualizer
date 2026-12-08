@@ -52,6 +52,14 @@ type CreationConfig struct {
 	// Remark is the multiline creative description; parsed by
 	// mvplan.ParseCreativeBrief into real generation bias.
 	Remark string `json:"remark,omitempty"`
+	// VariationSeed is the per-generation creative variation seed
+	// (run-47677074549 mission section 4). 0 (default) = AUTO: each NEW
+	// generation draws a fresh crypto/rand seed that is then persisted
+	// with the plan document, so the SAME generation always previews
+	// and exports identically. A non-zero value LOCKS the seed: every
+	// rebuild uses exactly this seed (reproducible workflows/tests)
+	// and the regenerate action refuses while the lock holds.
+	VariationSeed uint64 `json:"variationSeed,omitempty"`
 }
 
 // MaxCreationRemarkLen mirrors the plan-side bound.

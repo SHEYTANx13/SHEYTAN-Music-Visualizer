@@ -26,6 +26,8 @@
 package mvplan
 
 import (
+	cryptorand "crypto/rand"
+	"encoding/binary"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -154,19 +156,30 @@ type LongAudioPolicy struct {
 
 // Plan is the complete per-track world document.
 type Plan struct {
-	SchemaVersion    int             `json:"schemaVersion"`
-	TrackFingerprint string          `json:"trackFingerprint"`
-	Seed             uint64          `json:"seed"`
-	Duration         float64         `json:"duration"`
-	TempoBPM         float64         `json:"tempoBpm"` // 0 when unmeasured
-	Descriptor       string          `json:"descriptor"`
-	Chapters         []Chapter       `json:"chapters"`
-	Elements         []Element       `json:"elements"`
-	Camera           CameraPlan      `json:"camera"`
-	Lighting         LightingPlan    `json:"lighting"`
-	LongAudio        LongAudioPolicy `json:"longAudio"`
-	Notes            []string        `json:"notes,omitempty"`
-	GeneratedUTC     string          `json:"generatedUtc"`
+	SchemaVersion    int    `json:"schemaVersion"`
+	TrackFingerprint string `json:"trackFingerprint"`
+	Seed             uint64 `json:"seed"`
+	// VariationSeed is the per-generation creative variation seed
+	// (run-47677074549 mission section 4). Zero means "no explicit
+	// variation seed" (the plan derives purely from DNA + track
+	// fingerprint - the exact pre-variation behavior, kept for old
+	// saved projects). It is mixed into Seed once at plan build time;
+	// every creative decision downstream flows through the
+	// deterministic plan RNG. Measured DSP facts (chapters, tempo,
+	// duration) are NEVER affected. The seed travels inside the plan
+	// document, so re-previewing, continuing or re-exporting a saved
+	// generation reproduces the same visual result.
+	VariationSeed uint64          `json:"variationSeed,omitempty"`
+	Duration      float64         `json:"duration"`
+	TempoBPM      float64         `json:"tempoBpm"` // 0 when unmeasured
+	Descriptor    string          `json:"descriptor"`
+	Chapters      []Chapter       `json:"chapters"`
+	Elements      []Element       `json:"elements"`
+	Camera        CameraPlan      `json:"camera"`
+	Lighting      LightingPlan    `json:"lighting"`
+	LongAudio     LongAudioPolicy `json:"longAudio"`
+	Notes         []string        `json:"notes,omitempty"`
+	GeneratedUTC  string          `json:"generatedUtc"`
 
 	// Run-47039864151 (task addendum §6, setting 6): the user's
 	// multiline creative remark is REAL generation input. It is parsed
@@ -180,7 +193,22 @@ type Plan struct {
 
 // Build derives the world plan for one track. analysis may carry nil
 // layers (degrades with Notes); dna must be non-nil.
+// Build derives the world plan for one track. analysis may carry nil
+// layers (degrades with Notes); dna must be non-nil.
 func Build(dna *songdna.DNA, analysis *dsp.Analysis) (*Plan, error) {
+	return BuildWithVariation(dna, analysis, 0)
+}
+
+// BuildWithVariation derives the world plan for one track with an
+// explicit per-generation variation seed (run-47677074549 mission
+// section 4). variationSeed == 0 reproduces the exact pre-variation
+// plan (old saved projects keep loading and rebuilding identically).
+// A non-zero variation seed is mixed with the derived DNA/fingerprint
+// seed, so a NEW generation of the same track can produce a
+// meaningfully different creative arrangement (camera, lighting,
+// element placement) while every measured DSP fact - chapters,
+// tempo, duration, section boundaries - stays identical.
+func BuildWithVariation(dna *songdna.DNA, analysis *dsp.Analysis, variationSeed uint64) (*Plan, error) {
 	if dna == nil {
 		return nil, fmt.Errorf("mvplan: song DNA is required")
 	}
@@ -191,12 +219,13 @@ func Build(dna *songdna.DNA, analysis *dsp.Analysis) (*Plan, error) {
 		return nil, fmt.Errorf("mvplan: analysis duration must be positive (got %v)", analysis.Duration)
 	}
 
-	seed := deriveSeed(dna, analysis.SourceFingerprint)
+	seed := mixVariationSeed(deriveSeed(dna, analysis.SourceFingerprint), variationSeed)
 	rng := newRNG(seed)
 	p := &Plan{
 		SchemaVersion:    SchemaVersion,
 		TrackFingerprint: analysis.SourceFingerprint,
 		Seed:             seed,
+		VariationSeed:    variationSeed,
 		Duration:         analysis.Duration,
 		Descriptor:       dna.Descriptor,
 		GeneratedUTC:     time.Now().UTC().Format("2006-01-02T15:04:05Z"),
@@ -227,6 +256,39 @@ func deriveSeed(dna *songdna.DNA, fingerprint string) uint64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(fingerprint))
 	return dna.Seed ^ h.Sum64()
+}
+
+// mixVariationSeed folds a per-generation variation seed into the
+// base seed. variationSeed == 0 is the identity (pre-variation
+// behavior); any non-zero seed fully scrambles the result (the plan
+// RNG splitmix avalanche handles the rest).
+func mixVariationSeed(base, variationSeed uint64) uint64 {
+	if variationSeed == 0 {
+		return base
+	}
+	h := fnv.New64a()
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], variationSeed)
+	_, _ = h.Write(buf[:])
+	return base ^ h.Sum64()
+}
+
+// NewVariationSeed draws a fresh per-generation variation seed from
+// crypto/rand (the mission explicit source and error-handling
+// requirement). Two consecutive draws differ with overwhelming
+// probability; the error path is explicit so callers degrade
+// honestly (fall back to the un-varied plan with a note) instead of
+// silently fabricating a seed.
+func NewVariationSeed() (uint64, error) {
+	var buf [8]byte
+	if _, err := cryptorand.Read(buf[:]); err != nil {
+		return 0, fmt.Errorf("mvplan: variation seed entropy: %w", err)
+	}
+	seed := binary.BigEndian.Uint64(buf[:])
+	if seed == 0 { // 0 is the reserved "no variation" value
+		seed = 1
+	}
+	return seed, nil
 }
 
 // buildChapters maps detected sections to world chapters (fallback:

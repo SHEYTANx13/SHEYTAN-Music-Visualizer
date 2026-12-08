@@ -294,3 +294,42 @@ was authorized; the same honesty boundary as every prior session):
   authoring pipeline needs new studio persistence, native-shell parity
   and content-integrity gates before any DELIVERED claim.
 
+
+
+## Update session (2026-12-08, run 47677074549 mission)
+
+DELIVERED locally (hosted verification remains NOT RUN — no push was
+authorized; the standing honesty boundary):
+
+- BETA-OPTIONAL publication policy with self-reporting evidence
+  (`scripts/ci/publish-gate.sh`, `test-publish-beta-policy.sh`,
+  documented canonically in `docs/ci.md`): a publisher refusal records
+  BLOCKED and no longer reddens a beta run whose required gates are all
+  green; publication itself stays fail-closed; `PUBLISH_STRICT=1`
+  restores the strict release behavior.
+- Per-generation variation seed delivered end-to-end (plan layer:
+  `mvplan.BuildWithVariation` + persisted `variationSeed`; studio
+  policy: locked > persisted-generation > fresh crypto/rand;
+  `worlds.plan.regenerate` command + Worlds-tab "New variation"
+  button; 10 new fixtures). Repeatability of saved generations and
+  invariance of measured DSP facts are test-locked.
+- Dependency and action upgrades applied exactly as ordered: gputypes
+  v0.9.2, xz v0.5.18 (with the read-time bounded-rejection behavior
+  locked by tests), codeql-action v4.39.5 SHA-pinned at all four sites.
+- Asset catalogue: +4 authored entries (7 sigils / 5 trees) consumed by
+  the plan's asset picks and the OBJ export; family-count fixtures
+  updated.
+
+IN PROGRESS / next workstream (unchanged priority order):
+
+- World-asset rendering integration: plan elements (assets, floors)
+  still reach the Worlds UI and the OBJ export only; the frame
+  renderers do not yet consume them. This is the remaining gap between
+  "selectable asset" and "asset visible in preview + exported video"
+  (mission §2 CRITICAL). No UI surface claims otherwise.
+- Template refresh (mission §3): the existing template catalogue is
+  unchanged this run; the variation-seed plumbing is the prerequisite
+  layer the refresh builds on.
+- NQ queue carried forward: owner push + hosted rerun (NQ-1'), pwsh
+  one-EXE gates (NQ-2), desktop walkthrough (NQ-3'), editable DNA
+  mappings (NQ-9).

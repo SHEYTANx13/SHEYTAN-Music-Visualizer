@@ -1514,3 +1514,31 @@ Concise facts for the next agent; full details in `CHANGELOG.md`,
 - Continuation queue unchanged in priority: NQ-1 (owner push + hosted rerun) → NQ-9
   (editable DNA mappings/sensitivity — still greenfield; the DNA surface and confidence
   scaffolding are now in place) → NQ-3/NQ-4 desktop + download probes.
+
+
+## Session 2026-12-08 (run 47677074549 mission, local run)
+
+- Baseline: clone at HEAD `14943f5` ("BETA", the owner's push after run
+  #33's handoff; the previous session's 11-file candidate is IN this
+  tree and the mediatools host-independence fixtures verified green
+  here). package-macos-app.sh still 100644 (fourth exec-bit loss; macOS
+  lane unaffected because it runs `bash <script>`).
+- Run-47677074549 evidence: ALL required gates green (windows, linux,
+  macos, android, collect-logs, final-verdict) and publish-products
+  FAILED at "Re-validate every candidate and stage the final names".
+  All four candidates existed at 12.64–20.09 MB and every download step
+  succeeded; hosted raw logs are admin-gated and the sandbox egress was
+  API-rate-limited, so the exact refusing check is UNCONFIRMED. The
+  publisher had NEVER executed before on this repository (every earlier
+  run failed a platform lane), so the validator's content checks were
+  never proven against real hosted artifacts.
+- Deliverables this session: beta-optional publish gate (+evidence
+  artifacts + fixtures), variation seed end-to-end (+fixtures), deps
+  and CodeQL upgrades, +4 catalogue entries, docs updated canonically
+  (CHANGELOG, DEPENDENCIES, ci.md, roadmap, this file).
+- Known limits: no display/audio/GPU host (same as prior sessions); no
+  pwsh (PowerShell gates NOT RUN); hosted rerun NOT RUN (no push
+  authorized). The windows exe content-marker question (whether the
+  hosted exe bytes contain the module path) was NOT resolvable without
+  the hosted artifacts; the self-reporting evidence artifact closes the
+  visibility gap for any future refusal.

@@ -38,10 +38,10 @@ func TestCatalogInvariants(t *testing.T) {
 // TestFamiliesCovered checks the three requested families exist with
 // the documented minimum set (5 sigils, 3 trees, 5 floors).
 func TestFamiliesCovered(t *testing.T) {
-	if got := len(IDsForFamily(FamilySigil)); got != 5 {
+	if got := len(IDsForFamily(FamilySigil)); got != 7 {
 		t.Fatalf("sigil family: got %d, want 5", got)
 	}
-	if got := len(IDsForFamily(FamilyTree)); got != 3 {
+	if got := len(IDsForFamily(FamilyTree)); got != 5 {
 		t.Fatalf("tree family: got %d, want 3", got)
 	}
 	if got := len(IDsForFamily(FamilyFloor)); got != 5 {

@@ -10,6 +10,7 @@
  */
 
 import { fetchJSON, showAPIError } from "./api.js";
+import { runCommand } from "./commands.js";
 import { $, setText, clearNode, renderKV, formatDuration } from "./dom.js";
 import { state } from "./state.js";
 
@@ -62,6 +63,7 @@ function renderWorlds(doc) {
     if (create && create.closest(".create-video-row")) {
         create.closest(".create-video-row").hidden = false;
     }
+    wireWorldsRegenerate();
 
     renderKV($("worlds-identity"), [
         ["Descriptor", String(plan.descriptor || "—")],
@@ -192,4 +194,36 @@ function formatTime(sec) {
     const s = Math.max(0, Math.round(Number(sec) || 0));
     const m = Math.floor(s / 60);
     return `${m}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/* Run-47677074549 (mission section 4): the explicit per-generation
+ * variation action. Selection-free and idempotent: one click requests a
+ * fresh crypto/rand variation seed, the Go side rebuilds + persists the
+ * plan, and this pane re-renders from the reloaded document. Honest
+ * states: disabled while in flight, typed rejection surfaced verbatim
+ * (no analysis available, seed locked in creation settings). */
+let worldsRegenerateBusy = false;
+function wireWorldsRegenerate() {
+    const btn = document.querySelector("#cmd-worlds-regenerate");
+    if (!btn || btn.dataset.wired) return;
+    btn.dataset.wired = "1";
+    btn.addEventListener("click", async () => {
+        if (worldsRegenerateBusy) return;
+        worldsRegenerateBusy = true;
+        btn.disabled = true;
+        const prev = btn.textContent;
+        btn.textContent = "Rolling a new variation…";
+        try {
+            const ok = await runCommand("worlds.plan.regenerate");
+            if (ok) {
+                const note = $("worlds-note");
+                if (note) note.textContent = "World plan regenerated with a fresh variation seed — same track, same measured facts, new creative arrangement.";
+                await loadWorlds();
+            }
+        } finally {
+            worldsRegenerateBusy = false;
+            btn.disabled = false;
+            btn.textContent = prev;
+        }
+    });
 }

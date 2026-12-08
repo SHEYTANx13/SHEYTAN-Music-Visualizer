@@ -63,6 +63,10 @@ const (
 	// (aspect/resolution/fps/quality/remark) was saved. Appended last so
 	// the iota values of every earlier kind stay unchanged.
 	EventCreationConfigured
+	// Run-47677074549 (mission section 4): the world plan was regenerated
+	// with a fresh per-generation variation seed. Appended last so the
+	// iota values of every earlier kind stay unchanged.
+	EventWorldPlanRegenerated
 )
 
 // Event is a UI-bound notification.
@@ -340,6 +344,8 @@ func eventOp(k EventKind) string {
 		return "analysis.done"
 	case EventAnalysisFailed:
 		return "analysis.failed"
+	case EventWorldPlanRegenerated:
+		return "worldplan.regenerated"
 	case EventPlaybackChanged:
 		return "playback.changed"
 	case EventExportProgress:

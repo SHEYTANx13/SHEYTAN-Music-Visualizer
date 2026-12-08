@@ -14,6 +14,8 @@ package wails
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/presentation"
 )
 
 // worldsDoc is the /api/worlds response document.
@@ -73,4 +75,16 @@ func planToMap(p any) map[string]any {
 		return nil
 	}
 	return m
+}
+
+// runWorldPlanRegenerate dispatches the worlds.plan.regenerate command
+// (run-47677074549 mission section 4): the explicit "another variation"
+// action. The studio rebuilds the current track's world plan with a
+// fresh crypto/rand variation seed, persists it and emits the event;
+// typed rejections (no analysis, locked seed) surface verbatim.
+func (s *SheytanService) runWorldPlanRegenerate(cmd presentation.CommandID) error {
+	if _, err := s.studio.RegenerateWorldPlan(); err != nil {
+		return reject(cmd, err)
+	}
+	return nil
 }

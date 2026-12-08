@@ -226,6 +226,42 @@ func squareOutline() [][2]float64 {
 	return [][2]float64{{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}
 }
 
+// starLinesN returns the {n/step} star polygon line loop for n
+// vertices and connection step (generalized starLines; both stay in
+// unit space by construction). phase is the first vertex angle.
+func starLinesN(n, step int, phase float64) [][2][3]float64 {
+	if n < 5 {
+		n = 5
+	}
+	if step < 2 || step >= n/2 {
+		step = 2
+	}
+	pts := make([][2]float64, n)
+	for i := 0; i < n; i++ {
+		a := phase + 2*math.Pi*float64(i)/float64(n)
+		pts[i] = [2]float64{0.5 * math.Cos(a), 0.5 * math.Sin(a)}
+	}
+	var segs [][2][3]float64
+	for i := 0; i < n; i++ {
+		a := pts[i]
+		b := pts[(i+step)%n]
+		segs = append(segs, [2][3]float64{{a[0], a[1], 0}, {b[0], b[1], 0}})
+	}
+	return segs
+}
+
+// squareOutlineLines returns a closed square of the given half-width
+// as 3D line segments at z=0 (grounding geometry for veil sigils).
+func squareOutlineLines(half float64) [][2][3]float64 {
+	c := [][2][3]float64{
+		{{-half, -half, 0}, {half, -half, 0}},
+		{{half, -half, 0}, {half, half, 0}},
+		{{half, half, 0}, {-half, half, 0}},
+		{{-half, half, 0}, {-half, -half, 0}},
+	}
+	return c
+}
+
 // ringSegments returns n concentric circle inlays (ritual floor).
 func ringSegments(n int) [][2][3]float64 {
 	var segs [][2][3]float64
