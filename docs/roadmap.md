@@ -12,6 +12,15 @@ and/or CI prove it.
 
 ---
 
+## Session record — run 48156893106 (2026-12-17): fullscreen DELIVERED (was an open roadmap item)
+
+The fullscreen/window-state item moved from open to DELIVERED: internal/fullscreen is wired
+into the Wails shell (F11 toggle, Escape exit-from-observed-fullscreen only, persisted intent
+restored at startup via config/window-state.json), with fixtures on both build profiles.
+Recorded next workstreams: renderer-level world-asset integration (preview + exported video
+consume plan elements), template refresh, chunking of the 16 allowlisted oversized files,
+conversions of the three deferred local helper scripts, Mesh and interactive Diagnostics.
+
 ## Product outcome
 
 A premium local desktop **music-visualizer studio** that analyzes each song

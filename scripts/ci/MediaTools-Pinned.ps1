@@ -10,14 +10,14 @@
 # Pinned asset (packaging/FFMPEG-TOOLS-PROVENANCE.md is the documented
 # record; internal/mediatools/manifest.json is the machine-readable
 # source of truth consumed by the in-app Media Tools & Codecs manager):
-#   URL:    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-22-12-36/ffmpeg-n9.0.2-61-gd59078794d-win64-gpl-9.0.zip
-#   SHA256: 438a2555f30ab84368e888b654c7e30fa8797d02ecb8da67d67f3afefc4ce64e
-#   inner:  ffmpeg-n9.0.2-61-gd59078794d-win64-gpl-9.0/bin/ (ffmpeg.exe, ffprobe.exe)
+#   URL:    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-9.1.zip
+#   SHA256: 6cf03dd7d3c6ef2a2f7fd75773c1a4103af6f7cd24d1af4f998e63b749907102
+#   inner:  ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-9.1/bin/ (ffmpeg.exe, ffprobe.exe)
 #
-# Run-45042834042 repair: the previously pinned autobuild-2026-11-08-12-35
+# Run-48156893106 repair: the previously pinned autobuild-2026-11-22-12-36
 # release was rotated away upstream, so Invoke-WebRequest failed with 404
-# and both media-tools gates went red. The download failure now THROWS a
-# diagnostic that names the rotation cause and the exact re-pin procedure.
+# and both media-tools gates went red. The pin was rotated to the newest
+# existing autobuild (autobuild-2026-12-10-15-30) — see the 404 diagnostic below.
 #
 # The download is CACHED: a second call reuses the verified archive and
 # extraction instead of downloading twice. The caller owns cleanup —
@@ -50,7 +50,7 @@
 #      from a server response) and is verified before extraction.
 #
 # Authoritative schema ([pscustomobject]):
-#   Version       e.g. "n9.0.2-48-gd4070a14ce" (matches the Go manifest)
+#   Version       e.g. "n9.1-34-g0cad0744d7" (matches the Go manifest)
 #   AssetURL      pinned download URL (contains the pinned version)
 #   ArchivePath   SHA-256-verified archive on disk
 #   SHA256        pinned lowercase hex digest (trust anchor, 64 hex)
@@ -146,10 +146,10 @@ function Get-SheytanPinnedMediaTools {
     param()
 
     # Pinned trust anchors (source-pinned; never taken from a response).
-    $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-22-12-36/ffmpeg-n9.0.2-61-gd59078794d-win64-gpl-9.0.zip"
-    $sha256 = "438a2555f30ab84368e888b654c7e30fa8797d02ecb8da67d67f3afefc4ce64e"
-    $version = "n9.0.2-61-gd59078794d"
-    $innerBin = "ffmpeg-n9.0.2-61-gd59078794d-win64-gpl-9.0/bin"
+    $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-9.1.zip"
+    $sha256 = "6cf03dd7d3c6ef2a2f7fd75773c1a4103af6f7cd24d1af4f998e63b749907102"
+    $version = "n9.1-34-g0cad0744d7"
+    $innerBin = "ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-9.1/bin"
     $platform = "windows/amd64"
     $archiveFormat = "zip"
     if ($url -notlike "*$version*") {
@@ -168,7 +168,7 @@ function Get-SheytanPinnedMediaTools {
     }
     New-Item -ItemType Directory -Force -Path $base | Out-Null
 
-    $archive = Join-Path $base "ffmpeg-n9.0.2-61-gd59078794d-win64-gpl-9.0.zip"
+    $archive = Join-Path $base "ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-9.1.zip"
     $needDownload = $true
     if ((Test-Path -LiteralPath $archive -PathType Leaf) -and ((Get-Item -LiteralPath $archive).Length -gt 0)) {
         $cachedHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()

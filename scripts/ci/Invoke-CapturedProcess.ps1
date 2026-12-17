@@ -60,9 +60,10 @@
 # Sanitizer routing (run 44462492262 repair): the captured stdout and
 # stderr text is routed through the canonical capture-time sanitizer
 # chain BEFORE the lines are returned - CI_SANITIZER_EXE (the built
-# cmd/cisanitize binary) first, then the python3 bootstrap fallback
-# scripts/ci/sanitize_bytes.py, then (only when no sanitizer is
-# available) a loud stderr marker with the raw bytes preserved; the
+# cmd/cisanitize binary) first, then `go run ./cmd/cisanitize` (the same
+# canonical Go sanitizer compiled on demand for the HOST), then (only
+# when no sanitizer is available) a loud stderr marker with the raw
+# bytes preserved; the
 # strict byte-level validator will fail that log. Output is
 # LF-normalized in EVERY path, so a caller writing the returned lines
 # into ci-logs/ can never produce CRLF control bytes. The sanitizer

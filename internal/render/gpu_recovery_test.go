@@ -24,12 +24,15 @@ import (
 
 func recoveryTestRenderer(t *testing.T) *GPURenderer {
 	t.Helper()
-	g := newGPURendererFor(&wgpu.RequestAdapterOptions{ForceFallbackAdapter: true})
+	// The software adapter (registered in this test binary via the
+	// wgputest blank import in gpu_noop_test.go) runs the real pipeline
+	// on every host, so the recovery drill never depends on hardware.
+	g, _ := NewGPURendererWithPreference(PrefSoftware)
 	if g == nil {
-		t.Skip("SKIP (NOT AVAILABLE): noop fallback adapter unavailable in this build")
+		t.Skip("SKIP (NOT AVAILABLE): software adapter unavailable in this build (wgpu_nosoftware or unsupported platform)")
 	}
 	if g.device == nil {
-		t.Skip("SKIP (NOT AVAILABLE): noop adapter produced no device; recovery path needs a live GPU renderer object")
+		t.Skip("SKIP (NOT AVAILABLE): software adapter produced no device; recovery path needs a live GPU renderer object")
 	}
 	return g
 }

@@ -7,7 +7,7 @@ import (
 )
 
 // The shared fixture corpus below is mirrored BYTE FOR BYTE in
-// scripts/ci/sanitize_bytes.py (--self-test) and exercised end-to-end by
+// cmd/cisanitize --self-test and exercised end-to-end by
 // scripts/ci/tests/test-sanitizer-portable.sh, which asserts that the Go
 // binary (cmd/cisanitize) and the Python fallback produce identical bytes
 // for every fixture. Fake token shapes only: every secret here is a

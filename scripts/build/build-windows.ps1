@@ -21,7 +21,7 @@
     integration; the extracted-package proof runs REAL h264 + hevc
     exports through the app-managed pair with the system PATH scrubbed
     of FFmpeg. The package-status record is derived from PERSISTED
-    evidence only (scripts/ci/write-package-status.py).
+    evidence only (scripts/ci/write-package-status, pure Go).
 
     Every command's stdout+stderr is captured from the first byte into
     ci-logs/phase2-build.log with a structured record and the original
@@ -74,7 +74,7 @@ $env:CI_LOG_FILE = Join-Path $logDir "phase2-build.log"
 [System.IO.File]::WriteAllText($env:CI_LOG_FILE, "", (New-Object System.Text.UTF8Encoding($false))) # fresh local run (LF-safe writer)
 
 # Persisted-evidence reset (run 43712071111): the export-proof result
-# files consumed by scripts/ci/write-package-status.py are rewritten by
+# files consumed by scripts/ci/write-package-status are rewritten by
 # the verify-extracted-path-with-spaces gate on every run; leftovers
 # from an earlier LOCAL run must never survive as stale PASS evidence.
 foreach ($staleProof in @("export-proof-h264.result.txt", "export-proof-h265.result.txt")) {
@@ -619,7 +619,7 @@ if ($exeOk) {
         # "built". buildinfo.Line() and --build-info-json draw from the
         # same linker-injected source; the JSON snapshot is the
         # authoritative verification surface (same precedence as
-        # observe_commit.py / Get-PackageCommitStatus.ps1), and the human
+        # observe_commit / Get-PackageCommitStatus.ps1), and the human
         # line is checked only for the product identity it carries.
         $jsonRun = Invoke-CapturedProcess -FilePath $exe -ArgumentList @("--build-info-json") -TimeoutSeconds 120
         if ($jsonRun.Error -ne "") {
@@ -1337,7 +1337,7 @@ if ($rc -ne 0) { Fail-Gate "gpu-validation" }
 # ---- path-with-spaces runtime check + package-status record ----------------
 # The package-status record (run 43712071111 CONTRACT: persisted
 # evidence only) is machine-readable state for the workflow upload
-# decision, written by scripts/ci/write-package-status.py after the
+# decision, written by scripts/ci/write-package-status after the
 # gates below have persisted their verdicts. VERIFIED only when every
 # package-integrity gate passed AND the expected commit (immutable
 # github.sha context) exactly matches the embedded build metadata of
@@ -1367,7 +1367,7 @@ if ($exeExists -and $zipExists) {
         New-Item -ItemType Directory -Force -Path $base | Out-Null
         $cleanup = { if (Test-Path -LiteralPath $base) { Remove-Item -Recurse -Force $base } }
         # Persisted proof files ("PASS <out>" / "FAIL <reason>") consumed
-        # by scripts/ci/write-package-status.py (run 43712071111 schema).
+        # by scripts/ci/write-package-status (run 43712071111 schema).
         $proofH264 = "ci-logs\export-proof-h264.result.txt"
         $proofH265 = "ci-logs\export-proof-h265.result.txt"
         foreach ($pf in @($proofH264, $proofH265)) {
@@ -1565,7 +1565,7 @@ else {
 
 # ---- package-status record from PERSISTED EVIDENCE (run 43712071111) ------
 # CONTRACT: ci-logs/package-status-windows.json is derived by the
-# canonical writer scripts/ci/write-package-status.py from PERSISTED
+# canonical writer scripts/ci/write-package-status (pure Go) from PERSISTED
 # evidence ONLY — the per-gate verdict JSONs in
 # ci-logs\gate-results\<gate>.result.json, the export-proof result
 # files (export-proof-h264/h265.result.txt) and an actual scan of the
@@ -1578,15 +1578,14 @@ else {
 # the binaries). The writer folds commit verification, package-gate
 # failures, the bundled-media-tools scan and the media/export proofs
 # into VERIFIED / TEST_ONLY / UNAVAILABLE semantics.
-$pyWriter = Get-Command python3 -ErrorAction SilentlyContinue
-if ($null -eq $pyWriter) { $pyWriter = Get-Command python -ErrorAction SilentlyContinue }
-if ($null -eq $pyWriter) {
-    Write-Output "ERROR: python3/python not found on PATH — ci-logs/package-status-windows.json cannot be written; failing closed (never fabricate a status record)"
+$goWriter = Get-Command go -ErrorAction SilentlyContinue
+if ($null -eq $goWriter) {
+    Write-Output "ERROR: go not found on PATH — ci-logs/package-status-windows.json cannot be written; failing closed (never fabricate a status record)"
     Fail-Gate "package-status-record"
 }
 else {
     $statusArgs = @(
-        (Join-Path $repoRoot "scripts/ci/write-package-status.py"),
+        (Join-Path $repoRoot "scripts/ci/write-package-status"),
         "--platform", "windows-x64",
         "--package", $zipPath,
         "--package-file", "dist/SHEYTAN-Music-Visualizer-windows-x64.zip",
@@ -1599,10 +1598,23 @@ else {
         "--commit-source", "--build-info-json (built exe + extracted package, typed JSON parse)",
         "--commit-reason", "$script:commitReason"
     )
-    & $pyWriter.Source @statusArgs
+    $toolsBin = Join-Path $repoRoot "bin/ci-tools"
+    New-Item -ItemType Directory -Force -Path $toolsBin | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $toolsBin "write-package-status.exe") -PathType Leaf)) {
+        Push-Location $repoRoot
+        & go build -o "bin/ci-tools/write-package-status.exe" ./scripts/ci/write-package-status
+        $buildRc = $LASTEXITCODE
+        Pop-Location
+        if ($buildRc -ne 0) {
+            Write-Output "ERROR: pure-Go CI tool build failed (write-package-status); failing closed (never fabricate a status record)"
+            exit 1
+        }
+    }
+    & (Join-Path $toolsBin "write-package-status.exe") @statusArgs
+    $writerRc = $LASTEXITCODE
     $writerRc = $LASTEXITCODE
     if ($writerRc -ne 0) {
-        Write-Output "ERROR: write-package-status.py failed with exit code $writerRc"
+        Write-Output "ERROR: write-package-status failed with exit code $writerRc"
         Fail-Gate "package-status-record"
     }
 }

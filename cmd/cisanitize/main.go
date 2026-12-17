@@ -7,7 +7,7 @@
 // internal/asciilog.Redact (credential redaction) — and writes the
 // compliant ASCII bytes to stdout. Every byte that enters a CI log is
 // expected to have passed through this tool (or its documented
-// bootstrap fallbacks: scripts/ci/sanitize_bytes.py, or capture.sh's
+// fallback path: capture.sh's (run-48156893106 migration removed the
 // loud raw-passthrough marker). sed is NEVER part of this contract.
 //
 // Usage:

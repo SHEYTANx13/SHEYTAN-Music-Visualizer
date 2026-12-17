@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test-package-status.sh — run-43090342995 item D regression fixtures for
-# scripts/ci/observe_commit.py (the bash-side package-status commit
+# scripts/ci/observe_commit (the pure-Go bash-side package-status commit
 # observer). The contract MUST stay identical to
 # scripts/ci/Get-PackageCommitStatus.ps1 (cross-platform pwsh fixtures in
 # scripts/ci/tests/Test-PackageStatusObserver.ps1).
@@ -10,15 +10,24 @@
 # exit, unknown default, blank expected, case-exact comparison.
 #
 # W-series (run 43712071111): persisted-evidence fixtures for
-# scripts/ci/write-package-status.py — the package-status record must be
+# scripts/ci/write-package-status — the package-status record must be
 # derived ONLY from gate-result JSON files, export-proof result files
 # and an actual archive scan (VERIFIED / TEST_ONLY / UNAVAILABLE
 # semantics of the compact-package contract).
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 3
 REPO_ROOT="$PWD"
-OBSERVER="$REPO_ROOT/scripts/ci/observe_commit.py"
-WRITER="$REPO_ROOT/scripts/ci/write-package-status.py"
+# Pure-Go helper runners (run-48156893106 migration). GOOS/GOARCH/CGO
+# are cleared so a pure-Go helper always compiles for the HOST.
+TOOLS_BIN="$REPO_ROOT/bin/ci-tools"
+mkdir -p "$TOOLS_BIN"
+if [ ! -x "$TOOLS_BIN/observe_commit" ] || [ ! -x "$TOOLS_BIN/write-package-status" ]; then
+  (cd "$REPO_ROOT" && go build -o bin/ci-tools/observe_commit ./scripts/ci/observe_commit \
+    && go build -o bin/ci-tools/write-package-status ./scripts/ci/write-package-status) || {
+    echo "ERROR: pure-Go CI tool build failed"; exit 1; }
+fi
+OBSERVER() { "$TOOLS_BIN/observe_commit" "$@"; }
+WRITER() { "$TOOLS_BIN/write-package-status" "$@"; }
 SHA="acc64d80d0029410ea6e1671edfd795afbdf06f5"
 SHA2="0123456789abcdef0123456789abcdef01234567"
 
@@ -33,7 +42,7 @@ bi() {  # build-info JSON line with the given commit value
 }
 # run <expected> <exit-code> <stdin-content> -> sets OBS JSON
 run_obs() {
-  printf '%s' "$3" | python3 "$OBSERVER" "$1" "$2" > /tmp/obs-out.json 2>/dev/null || true
+  printf '%s' "$3" | OBSERVER "$1" "$2" > /tmp/obs-out.json 2>/dev/null || true
   OBS="$(cat /tmp/obs-out.json 2>/dev/null || echo '{}')"
 }
 check() {  # check <json> <expected-observed> <expected-verified>
@@ -44,7 +53,7 @@ check() {  # check <json> <expected-observed> <expected-verified>
 
 echo "=============================================================="
 echo "PACKAGE-STATUS COMMIT OBSERVER FIXTURES (bash/python side)"
-echo "observer: $OBSERVER"
+echo "observer: scripts/ci/observe_commit (pure Go via go run)"
 echo "=============================================================="
 
 run_obs "$SHA" 0 "$(bi "$SHA")"
@@ -83,7 +92,7 @@ run_obs "$SHA" 0 "$(bi "$(printf '%s' "$SHA" | tr 'a-f' 'A-F')")"
 check "$OBS" "$(printf '%s' "$SHA" | tr 'a-f' 'A-F')" False && report PASS O10 "comparison is exact (case-sensitive)" || report FAIL O10 "case sensitivity"
 
 # ============================================================================
-# W-series (run 43712071111): write-package-status.py persisted-evidence
+# W-series (run 43712071111): write-package-status persisted-evidence
 # fixtures. Every scenario builds a synthetic ci-logs evidence tree
 # (gate-results/*.result.json + export-proof-*.result.txt) plus a synthetic
 # package archive, invokes the canonical writer and asserts the record.
@@ -92,7 +101,7 @@ WT="$(mktemp -d)"
 trap 'rm -rf "$WT"' EXIT
 WAPP="SHEYTAN-Music-Visualizer-linux-x64"
 # The writer's gate classification union (keep in sync with
-# scripts/ci/write-package-status.py).
+# scripts/ci/write-package-status).
 WALL_GATES="stage-portable verify-package-license validate-pe create-portable-zip create-portable-tar forbid-bundled-media-tools package-size-budget verify-extracted-package verify-extracted-path-with-spaces toolchain-report desktop-env-check gofmt-verify go-mod-tidy-verify go-mod-verify go-test go-vet go-build-packages build-executable run-version run-self-check verify-build-metadata gpu-validation go-test-race export-validation audio-validation studio-integration gui-smoke govulncheck media-tools-downloader-tests media-tools-pinned-install"
 
 w_mk_evidence() { # w_mk_evidence <dir>
@@ -122,7 +131,7 @@ w_mk_package() { # w_mk_package <archive> [extra-file]
 }
 
 w_write() { # w_write <evidence-dir> <archive> <out.json> <commit-verified> [commit-observed]
-  python3 "$WRITER" --platform linux-x64 \
+  WRITER --platform linux-x64 \
     --package "$2" \
     --package-file "dist/SHEYTAN-Music-Visualizer-linux-x64.tar.gz" \
     --app-dir "$WAPP" \

@@ -10,6 +10,41 @@ SHEYTAN Music Visualizer · SHEYTAN™ · Licensor: Parsaetak
 
 ---
 
+## Session record — run 48156893106 (2026-12-17)
+
+Task: make the failing gates green (run 48156893106: both desktop lanes red on the rotated
+BtbN FFmpeg pin), update dependencies to latest stable, migrate the build/CI tooling to pure
+Go, apply the 2026 harness/architecture structure, continue build-note tasks. Evidence-backed
+outcomes (all commands ran at the final tree):
+
+- Pin rotation verified END TO END locally: both pinned archives downloaded + SHA-256-verified
+  against the upstream checksums.sha256 AND by direct hashing; Linux archive extracted and the
+  binary run (`n9.1-34-g0cad0744d7-20261210`, GPL, no nonfree). All four pin sites + the pwsh
+  resolver fixture rotated in lockstep.
+- wgpu v0.35.12 (ADR-083): hal/allbackends import removed; BackendsSoftware mask selects
+  software explicitly; Auto = BackendsAll (hardware incl. GL, never software); tests import
+  wgputest; mask contract locked by a fixture. GPU proofs run green on the software backend.
+- Pure-Go migration: 8 Python tools deleted, 8 Go CLI packages added with tests; call sites
+  (build.yml, codeql.yml, build-linux.sh, build-windows.ps1, capture.sh, the PowerShell
+  sanitizer chain, publish-gate.sh) rewired to prebuilt host binaries under bin/ci-tools/
+  (go run swallows exit codes — measured: child exit 2 became go run exit 1). Differential
+  parity proven for two tools. Hosted workflows carry prebuild steps.
+- Fullscreen: internal/fullscreen wired into the Wails shell (F11 toggle, Escape observed-exit,
+  startup restore, config/window-state.json store) with 4 fixtures on both profiles.
+- Architecture: internal/archtest gate (pure-Go tooling, core-DAG, 600-line ratchet with
+  shrink-only allowlist, 16 legacy files listed) + root AGENTS.md (<=80 lines).
+- Verification: 54 packages ok / 0 FAIL (CGO_ENABLED=0 go test -tags
+  "goffi_static,purego,sheytan_nogpu" ./...); race green on touched packages; gofmt/vet clean;
+  5 cross-compile targets of the Wails shell; local fixture suites green (package-status 20/20,
+  ci-plumbing 22/22, sanitizer-portable 21/21, publish-beta-policy, docs-consistency 5/5).
+- Environment limits recorded honestly: no GPU/display/audio hardware (GPU proofs run on the
+  software backend and are labeled software); hosted rerun NOT RUN (no push authorized); the
+  default CGO profile of internal/transport/wails needs gtk4/webkitgtk dev packages that this
+  sandbox lacks (pre-existing: verified by stash bisect; hosted linux lane installs them).
+- Deferred to the next run (exact scope): gen_icon.py, expression_syntax_check.py,
+  audit-gate-bodies.py conversions (offline/local-fixture helpers only); chunking of the 16
+  allowlisted oversized files; Mesh and interactive Diagnostics roadmap items.
+
 ## Session record — 2026-11-13 (run 43090342995 repair, delivered as source ZIP + note.md)
 
 Concise facts for the next agent; full details in `CHANGELOG.md`,

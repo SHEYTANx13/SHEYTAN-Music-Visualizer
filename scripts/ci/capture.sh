@@ -25,9 +25,9 @@
 #   1. cmd/cisanitize (Go, canonical; package internal/asciilog) —
 #      point CI_SANITIZER_BIN at the built binary
 #      (`go build -o "$CI_BIN/cisanitize" ./cmd/cisanitize`).
-#   2. scripts/ci/sanitize_bytes.py (pure-Python bootstrap fallback;
-#      used only when the Go toolchain is not yet available in a
-#      bootstrap context; resolved relative to this file).
+#   2. `go run ./cmd/cisanitize` (the same canonical Go sanitizer,
+#      compiled on demand for the HOST — GOOS/GOARCH/CGO are cleared —
+#      used when the prebuilt binary is not pinned).
 # The former GNU-sed byte-class rewrite that lived here was the macOS
 # capture killer (run 44462492262: BSD sed rejects the `\x00-\x08`
 # byte-class expressions with "RE error: invalid character range", so
@@ -74,9 +74,16 @@ ci_sanitize() {
     "$CI_SANITIZER_BIN"
     return
   fi
-  if command -v python3 >/dev/null 2>&1 && [ -f "$_CI_CAPTURE_DIR/sanitize_bytes.py" ]; then
-    python3 "$_CI_CAPTURE_DIR/sanitize_bytes.py"
-    return
+  if command -v go >/dev/null 2>&1; then
+    # Build then EXEC (go run would swallow the child's exit code).
+    _ci_tmpbin="$(mktemp "${TMPDIR:-/tmp}/cisanitize.XXXXXX")"
+    if (cd "$_CI_CAPTURE_DIR/../.." && env -u GOOS -u GOARCH -u CGO_ENABLED go build -o "$_ci_tmpbin" ./cmd/cisanitize); then
+      "$_ci_tmpbin"
+      _ci_rc=$?
+      rm -f "$_ci_tmpbin"
+      return "$_ci_rc"
+    fi
+    rm -f "$_ci_tmpbin"
   fi
   _ci_unavailable_marker >&2
   if [ -n "${CI_LOG_FILE:-}" ]; then

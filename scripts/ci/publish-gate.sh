@@ -37,10 +37,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${GITHUB_WORKSPACE:-$(pwd)}"
 mkdir -p ci-logs final
 
-wz="candidates/SHEYTAN-Music-Visualizer-windows-x64.zip"
-lt="candidates/SHEYTAN-Music-Visualizer-linux-x64.tar.gz"
-mt="candidates/SHEYTAN-Music-Visualizer-macos-arm64.app.zip"
-at="candidates/SHEYTAN-Music-Visualizer-android-arm64.apk"
+# Absolute paths (run-48156893106 migration): the pure-Go validator
+# runs with its module-root cwd (the go run -C pattern), so the
+# workspace-relative candidate paths must be made absolute here.
+wz="$PWD/candidates/SHEYTAN-Music-Visualizer-windows-x64.zip"
+lt="$PWD/candidates/SHEYTAN-Music-Visualizer-linux-x64.tar.gz"
+mt="$PWD/candidates/SHEYTAN-Music-Visualizer-macos-arm64.app.zip"
+at="$PWD/candidates/SHEYTAN-Music-Visualizer-android-arm64.apk"
 
 strict="${PUBLISH_STRICT:-0}"
 validated="false"
@@ -57,7 +60,9 @@ find candidates -type f -printf '%P %s bytes\n' 2>/dev/null | sort | tee ci-logs
 gh_output="${GITHUB_OUTPUT:-}"
 
 rc=0
-python3 "$REPO_ROOT/scripts/ci/validate-candidates.py" "$wz" "$lt" "$mt" "$at" 2>&1 \
+(cd "$REPO_ROOT" \
+  && env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/validate-candidates ./scripts/ci/validate-candidates \
+  && "$REPO_ROOT/bin/ci-tools/validate-candidates" "$wz" "$lt" "$mt" "$at") 2>&1 \
   | tee -a ci-logs/publish-revalidation.log || rc=$?
 # Preserve the validator's original exit code through the tee pipeline.
 if [ "$rc" -eq 0 ]; then

@@ -1,0 +1,9 @@
+=== run-manifest writer diagnostics (allowlisted fields only; no env dump) ===
+go: go1.27.5 (stdlib json)
+profile: caller
+cwd: /home/z/my-project/work/SHEYTAN-Music-Visualizer
+manifest_path_absolute: /home/z/my-project/work/SHEYTAN-Music-Visualizer/m3/manifest.json
+manifest_bytes: 2159
+validation: OK (reparsed bytes, schema checked)
+atomic_write: OK (temp file in same directory, fsync, rename)
+summary: {"attempt":"1","commit_sha":"bf50c8e5f6b1866c64a274f610fc3f7a6359d289","downloads":[{"artifact":"windows-logs-part-attempt1","outcome":"success"},{"artifact":"linux-logs-part-attempt1","outcome":"success"},{"artifact":"macos-logs-part-attempt1","outcome":"success"},{"artifact":"android-logs-part-attempt1","outcome":"success"}],"event":"push","jobs":[{"name":"build-windows","result":"failure"},{"name":"build-linux","result":"success"},{"name":"build-macos","result":"abandoned"},{"name":"build-android","result":"skipped"}],"ref":"refs/heads/main","run_id":"45678113841","workflow":"build.yml"}

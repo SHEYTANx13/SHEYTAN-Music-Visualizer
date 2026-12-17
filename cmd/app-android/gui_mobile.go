@@ -20,7 +20,7 @@
 // structurally valid and OS-lifecycle responsive (it exits cleanly when
 // the activity is destroyed). It does NOT claim shell rendering, audio
 // playback, or any product runtime behavior on the device;
-// validate-apk.py checks structure, identity, ABI and signature only,
+// The pure-Go validate-apk tool (scripts/ci/validate-apk, formerly
 // and emulator evidence is recorded UNAVAILABLE by the CI contract.
 // No placeholder screen, no fake UI, no invented runtime claim.
 //

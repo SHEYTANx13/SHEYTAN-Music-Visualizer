@@ -18,6 +18,15 @@ set -u
 # SC2030/SC2031/SC1091 are deliberate design properties of these fixtures.
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 3   # repo root (scripts/ci/tests/ -> repo)
 REPO_ROOT="$PWD"
+# Run-48156893106 migration: prebuild the pure-Go manifest writer once
+# (go run swallows the child's exit code; the fail-closed rc checks need
+# exact passthrough through prebuilt host binaries).
+TOOLS_BIN="$REPO_ROOT/bin/ci-tools"
+mkdir -p "$TOOLS_BIN"
+if [ ! -x "$TOOLS_BIN/write-manifest" ]; then
+  (cd "$REPO_ROOT" && go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest) || {
+    echo "ERROR: pure-Go CI tool build failed (write-manifest)"; exit 1; }
+fi
 PASSED=0; FAILED=0; NOT_RUN=0
 
 report() { # report <PASS|FAIL|NOT RUN> <fixture-id> <detail>
@@ -251,14 +260,16 @@ check("fail-closed", "Fail closed unless every required gate succeeded" in bd)
 # manifest ↔ artifact name agreement (build.yml): the jq manifest
 # builds each artifact name via --arg from RUN_ATTEMPT, and the download
 # steps use the same attempt-suffixed names — both spellings must exist.
-# run-42376176493: the manifest is written by scripts/ci/write-manifest.py
-# (artifact names derived from RUN_ATTEMPT inside the writer); the download
-# steps must keep using the same attempt-suffixed artifact names.
+# run-42376176493: the manifest is written by the pure-Go tool
+# scripts/ci/write-manifest (artifact names derived from RUN_ATTEMPT
+# inside the writer); the download steps must keep using the same
+# attempt-suffixed artifact names.
 check("manifest-agreement",
       'name: windows-logs-part-attempt${{ github.run_attempt }}' in bd
-      and 'write-manifest.py --profile caller --out ci-parts/manifest.json' in bd)
+      and 'bin/ci-tools/write-manifest --profile caller --out ci-parts/manifest.json' in bd)
 check("manifest-writer-source-agreement",
-      "windows-logs-part-attempt{attempt}" in open("scripts/ci/write-manifest.py").read())
+      "-logs-part-attempt%s" in open("scripts/ci/write-manifest/main.go").read()
+      and "codeql-logs-part-go-attempt%s" in open("scripts/ci/write-manifest/main.go").read())
 
 # least privilege (run 43612608237 architecture): build.yml must NOT
 # call the codeql workflow at all (no reusable call, no broadened
@@ -371,8 +382,8 @@ done
 for fld in package_status ffmpeg_binaries_bundled media_tools_downloader_fixture app_launch_self_check h264_export_proof h265_software_export_proof; do
   assert_contains "$BD" "$fld" "workflow reads the package-status field '$fld'" || D35OK=0
 done
-assert_contains "$BL" 'write-package-status.py' "build-linux.sh: persisted-evidence status writer" || D35OK=0
-assert_contains "$BW" 'write-package-status.py' "build-windows.ps1: persisted-evidence status writer" || D35OK=0
+assert_contains "$BL" './scripts/ci/write-package-status' "build-linux.sh: persisted-evidence status writer (pure Go)" || D35OK=0
+assert_contains "$BW" './scripts/ci/write-package-status' "build-windows.ps1: persisted-evidence status writer (pure Go)" || D35OK=0
 assert_contains "$BL" 'export-proof-h264.result.txt' "build-linux.sh: persisted h264 proof file" || D35OK=0
 assert_contains "$BL" 'export-proof-h265.result.txt' "build-linux.sh: persisted h265 proof file" || D35OK=0
 assert_contains "$BW" 'export-proof-h264.result.txt' "build-windows.ps1: persisted h264 proof file" || D35OK=0
@@ -532,7 +543,7 @@ fi
   export RESULT_MACOS=success RESULT_ANDROID=skipped
   export DOWNLOAD_WINDOWS=skipped DOWNLOAD_LINUX=success
   export DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=skipped
-  python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m1/manifest.json >writer.out 2>&1
+  "$TOOLS_BIN/write-manifest" --profile caller --out "$T/m1/manifest.json" >writer.out 2>&1
   echo $? > writer.rc
 )
 if [ "$(cat "$T/writer.rc")" = 0 ] \
@@ -573,7 +584,7 @@ fi
   cd "$T" || exit 3
   : > env.txt
   # missing required env -> fail-closed rc 2
-  env -i PATH="$PATH" python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m2/manifest.json >m2.out 2>&1; echo $? > m2.rc
+  env -i PATH="$PATH" HOME="$HOME" "$TOOLS_BIN/write-manifest" --profile caller --out "$T/m2/manifest.json" >m2.out 2>&1; echo $? > m2.rc
   # Run 45678113841 conclusion-vocabulary contract: the OBSERVED hosted
   # value "abandoned" (needs.build-macos.result; runner lost mid-job) is
   # recorded verbatim, and an unrecognized garbage value ("green") is
@@ -582,12 +593,12 @@ fi
   # is always produced. The manifest must EXIST after this fixture.
   # run 46255704023: the preflight names no longer exist on either side;
   # the garbage-conclusion case ("green") moved to the windows row.
-  RUN_ID=45678113841 RUN_ATTEMPT=1 COMMIT_SHA=bf50c8e5f6b1866c64a274f610fc3f7a6359d289 REF=refs/heads/main \
-  EVENT=push REPO=r/x RUNNER_OS_LABEL=Linux STARTED_AT='' \
-  RESULT_WINDOWS=green RESULT_LINUX=success RESULT_MACOS=abandoned RESULT_ANDROID=skipped \
-  DOWNLOAD_WINDOWS=success DOWNLOAD_LINUX=success \
-  DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success \
-  python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m3/manifest.json >m3.out 2>&1; echo $? > m3.rc
+  env RUN_ID=45678113841 RUN_ATTEMPT=1 COMMIT_SHA=bf50c8e5f6b1866c64a274f610fc3f7a6359d289 REF=refs/heads/main \
+      EVENT=push REPO=r/x RUNNER_OS_LABEL=Linux STARTED_AT='' \
+      RESULT_WINDOWS=green RESULT_LINUX=success RESULT_MACOS=abandoned RESULT_ANDROID=skipped \
+      DOWNLOAD_WINDOWS=success DOWNLOAD_LINUX=success \
+      DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success \
+      "$TOOLS_BIN/write-manifest" --profile caller --out "$T/m3/manifest.json" >m3.out 2>&1; echo $? > m3.rc
   # Verify the recorded conclusions (run 45678113841 contract) while the
   # subshell is still active; the outer condition stays heredoc-free.
   python3 - "$T" > m3verify.out 2>&1 <<'PYM3'
@@ -610,7 +621,7 @@ PYM3
   RUNNER_OS_LABEL=Linux STARTED_AT='' RESULT_WINDOWS=success \
   RESULT_LINUX=success RESULT_MACOS=success RESULT_ANDROID=success DOWNLOAD_WINDOWS=success \
   DOWNLOAD_LINUX=success DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success \
-  python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile caller --out m4/manifest.json >m4.out 2>&1; echo $? > m4.rc
+  env RUN_ID=1 RUN_ATTEMPT=1 COMMIT_SHA=not-a-sha REF=refs/heads/main EVENT=push REPO=r/x RUNNER_OS_LABEL=Linux STARTED='' RESULT_WINDOWS=success RESULT_LINUX=success RESULT_MACOS=success RESULT_ANDROID=success DOWNLOAD_WINDOWS=success DOWNLOAD_LINUX=success DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success "$TOOLS_BIN/write-manifest" --profile caller --out "$T/m4/manifest.json" >m4.out 2>&1; echo $? > m4.rc
 )
 if [ "$(cat "$T/m2.rc")" = 2 ] && grep -q "RUN_ATTEMPT" "$T/m2.out" \
    && [ "$(cat "$T/m3.rc")" = 0 ] && grep -q "M3-OK" "$T/m3verify.out" \
@@ -644,17 +655,17 @@ after_name = wf.split("Write run manifest", 1)[1]
 env_block = after_name.split("env:", 1)[1].split("\n        run:", 1)[0]
 wf_results = sorted(re.findall(r"^\s+(RESULT_[A-Z0-9_]+):", env_block, re.M))
 wf_downloads = sorted(re.findall(r"^\s+(DOWNLOAD_[A-Z0-9_]+):", env_block, re.M))
-wm = open(root + "/scripts/ci/write-manifest.py", encoding="utf-8").read()
+wm = open(root + "/scripts/ci/write-manifest/main.go", encoding="utf-8").read()
 
 
 def tuple_names(name):
-    m = re.search(name + r"\s*=\s*\(([^)]*)\)", wm, re.S)
-    assert m, name + " tuple not found in write-manifest.py"
+    m = re.search(r"requiredCaller[A-Za-z]*\s*=\s*\[\]string\{" if False else name + r"\s*=\s*\[\]string\{([^}]*)\}", wm, re.S)
+    assert m, name + " slice not found in write-manifest/main.go"
     return sorted(re.findall(r'"([A-Z0-9_]+)"', m.group(1)))
 
 
-py_results = tuple_names("REQUIRED_CALLER_RESULTS")
-py_downloads = tuple_names("REQUIRED_CALLER_DOWNLOADS")
+py_results = tuple_names("requiredCallerResults")
+py_downloads = tuple_names("requiredCallerDownloads")
 assert wf_results == py_results, ("build.yml RESULT_* vs writer tuple", wf_results, py_results)
 assert wf_downloads == py_downloads, ("build.yml DOWNLOAD_* vs writer tuple", wf_downloads, py_downloads)
 everywhere = "".join(wf_results + py_results + wf_downloads + py_downloads)
@@ -664,7 +675,7 @@ PYH33
   echo $? > h33.rc
 )
 if [ "$(cat "$T/h33.rc")" = 0 ] && grep -q "H33-OK" "$T/h33.txt"; then
-  report PASS "H33" "manifest env parity: build.yml manifest-step env and write-manifest.py required tuples list EXACTLY the same RESULT_*/DOWNLOAD_* names in both directions (iOS stays retired)"
+  report PASS "H33" "manifest env parity: build.yml manifest-step env and write-manifest/main.go required slices list EXACTLY the same RESULT_*/DOWNLOAD_* names in both directions (iOS stays retired)"
 else
   report FAIL "H33" "manifest env parity fixture failed: $(cat "$T/h33.txt" 2>/dev/null | tail -3)"
 fi
@@ -682,17 +693,17 @@ fi
 # result=failure classification and the aggregate flipped to failure.
 (
   cd "$T" || exit 3
-  RUN_ID=46121470699 RUN_ATTEMPT=1 \
-  COMMIT_SHA=2280a28b54be73eeba98555f383b58bf752890af REF=refs/heads/main \
-  EVENT=push REPO=SHEYTANx13/SHEYTAN-Music-Visualizer RUNNER_OS_LABEL=Linux \
-  STARTED_AT=2026-11-28T06:00:00Z RESULT_ANALYZE_GO=success RESULT_ANALYZE_ACTIONS=success \
-  python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile codeql --out c1/manifest.json >c1.out 2>&1
+  env RUN_ID=46121470699 RUN_ATTEMPT=1 \
+      COMMIT_SHA=2280a28b54be73eeba98555f383b58bf752890af REF=refs/heads/main \
+      EVENT=push REPO=SHEYTANx13/SHEYTAN-Music-Visualizer RUNNER_OS_LABEL=Linux \
+      STARTED_AT=2026-11-28T06:00:00Z RESULT_ANALYZE_GO=success RESULT_ANALYZE_ACTIONS=success \
+      "$TOOLS_BIN/write-manifest" --profile codeql --out "$T/c1/manifest.json" >c1.out 2>&1
   echo $? > c1.rc
-  RUN_ID=46121470699 RUN_ATTEMPT=2 \
-  COMMIT_SHA=2280a28b54be73eeba98555f383b58bf752890af REF=refs/heads/main \
-  EVENT=push REPO=SHEYTANx13/SHEYTAN-Music-Visualizer RUNNER_OS_LABEL=Linux \
-  STARTED_AT='' RESULT_ANALYZE_GO=abandoned RESULT_ANALYZE_ACTIONS=success \
-  python3 "$REPO_ROOT/scripts/ci/write-manifest.py" --profile codeql --out c2/manifest.json >c2.out 2>&1
+  env RUN_ID=46121470699 RUN_ATTEMPT=2 \
+      COMMIT_SHA=2280a28b54be73eeba98555f383b58bf752890af REF=refs/heads/main \
+      EVENT=push REPO=SHEYTANx13/SHEYTAN-Music-Visualizer RUNNER_OS_LABEL=Linux \
+      STARTED_AT='' RESULT_ANALYZE_GO=abandoned RESULT_ANALYZE_ACTIONS=success \
+      "$TOOLS_BIN/write-manifest" --profile codeql --out "$T/c2/manifest.json" >c2.out 2>&1
   echo $? > c2.rc
   python3 - > h35.txt 2>&1 <<'PYH35'
 import json

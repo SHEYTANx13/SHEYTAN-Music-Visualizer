@@ -7,7 +7,7 @@
 # a GUI-subsystem executable's stdout capture quirks can no longer
 # forge `commit_observed: not-observed` while the metadata is intact.
 #
-# Verification rules (must stay identical to scripts/ci/observe_commit.py
+# Verification rules (must stay identical to scripts/ci/observe_commit
 # — the bash-side observer; both are covered by the fixture matrix):
 #   - A non-zero process exit code is never verified, regardless of output.
 #   - Empty/whitespace output, malformed JSON, a missing/empty commit
@@ -45,7 +45,7 @@ function Get-SheytanPackageCommitStatus {
             $info = $BuildInfoStdOut | ConvertFrom-Json
             # StrictMode-safe property access: a missing commit property
             # must behave EXACTLY like an empty one (the bash observer in
-            # scripts/ci/observe_commit.py treats both as "unknown").
+            # scripts/ci/observe_commit treats both as "unknown").
             $commit = $null
             if ($info.PSObject.Properties['commit']) { $commit = $info.commit }
             if ($null -eq $commit -or [string]::IsNullOrWhiteSpace($commit)) {

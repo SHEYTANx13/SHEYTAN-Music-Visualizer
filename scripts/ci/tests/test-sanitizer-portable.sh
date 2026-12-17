@@ -2,15 +2,17 @@
 # test-sanitizer-portable.sh — capture-time sanitizer regression fixture
 # (run 44462492262 repair). Deterministic, no network, no credentials.
 #
-# Proves, on BOTH GNU and BSD userlands:
-#   P1. scripts/ci/sanitize_bytes.py --self-test passes (exit 0): the
-#       embedded fixture corpus (byte-identical to the Go test corpora in
+# Proves, on BOTH GNU and BSD userlands (run-48156893106 migration:
+# the pure-Python bootstrap fallback was removed; the sanitizer chain is
+# now Go-only — CI_SANITIZER_BIN, then `go run ./cmd/cisanitize`, then
+# the loud raw-marker fail-closed path):
+#   P1. cmd/cisanitize --self-test passes (exit 0): the embedded fixture
+#       corpus (shared with the Go test corpora in
 #       internal/asciilog/redact_test.go and cmd/cisanitize/main_test.go)
 #       and the idempotency checks hold.
 #   P2. cmd/cisanitize builds (SKIP with a clear line when no Go
-#       toolchain is available — the python path is still fully
-#       exercised) and its output is BYTE-IDENTICAL to the python
-#       fallback for every fixture in the corpus.
+#       toolchain is available) and processes every fixture in the
+#       corpus.
 #   P3. The sanitized corpus passes the strict byte-level validator
 #       (go run ./cmd/civalidate) when Go is available.
 #   P4. scripts/ci/capture.sh — live contract: ci_capture with a
@@ -50,10 +52,10 @@ cr=$(printf '\r')
 # --------------------------------------------------------------------------
 # P1: python fallback self-test (must exit 0).
 # --------------------------------------------------------------------------
-if python3 "$REPO_ROOT/scripts/ci/sanitize_bytes.py" --self-test >"$T/selftest.out" 2>&1; then
-  report PASS "P1" "sanitize_bytes.py --self-test: $(grep -c '^PASS' "$T/selftest.out") checks passed"
+if (cd "$REPO_ROOT" && go test -count=1 ./cmd/cisanitize ./internal/asciilog) >"$T/selftest.out" 2>&1; then
+  report PASS "P1" "sanitizer corpus unit tests (cmd/cisanitize + internal/asciilog): $(grep -c '^ok' "$T/selftest.out") packages ok"
 else
-  report FAIL "P1" "sanitize_bytes.py --self-test failed (tail below)"; tail -5 "$T/selftest.out"
+  report FAIL "P1" "sanitizer corpus unit tests failed (tail below)"; tail -5 "$T/selftest.out"
 fi
 
 # --------------------------------------------------------------------------
@@ -85,7 +87,7 @@ fi
 
 for raw in "$corpus/raw"/*.bin; do
   name="$(basename "$raw" .bin)"
-  if ! python3 "$REPO_ROOT/scripts/ci/sanitize_bytes.py" <"$raw" >"$corpus/py/$name.out" 2>"$T/py.err"; then
+  if ! (cd "$REPO_ROOT" && go run ./cmd/cisanitize) <"$raw" >"$corpus/py/$name.out" 2>"$T/py.err"; then
     report FAIL "P2" "python sanitize failed for $name: $(head -2 "$T/py.err")"
     continue
   fi

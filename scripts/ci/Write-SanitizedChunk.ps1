@@ -4,8 +4,8 @@
 # Contract (mirrors scripts/ci/capture.sh ci_sanitize):
 #   1. $env:CI_SANITIZER_EXE (the built cmd/cisanitize binary) when set
 #      and present — the canonical path.
-#   2. python3 scripts/ci/sanitize_bytes.py — pure-Python bootstrap
-#      fallback, used only when the Go toolchain is not yet available in
+#   2. go run ./cmd/cisanitize — the canonical Go sanitizer compiled
+#      on demand (run-48156893106 migration removed the python fallback), used only when the Go toolchain is not yet available in
 #      a bootstrap context. python3 is attempted first, then python:
 #      Windows runners do not always expose a python3 launcher name.
 #   3. Otherwise: a loud marker line on the error stream and the input
@@ -122,8 +122,9 @@ function Write-SanitizedChunk {
     [OutputType([string])]
     param(
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text,
-        # Repository root used only to locate the Python fallback script.
-        # Defaults to the parent of this file's directory (scripts/).
+        # Repository root used only to run the Go sanitizer via the
+        # module context. Defaults to the parent of this file's directory
+        # (scripts/).
         [string]$RepoRoot = ""
     )
     if ($RepoRoot -eq "") {
@@ -138,20 +139,20 @@ function Write-SanitizedChunk {
         [Console]::Error.WriteLine('[ci_capture] CI_SANITIZER_EXE failed — falling back to the python bootstrap sanitizer')
     }
 
-    # 2. Python bootstrap fallback (python3, then python for Windows
-    #    runner naming).
-    $pyScript = Join-Path $PSScriptRoot 'sanitize_bytes.py'
-    $pyExe = $null
-    foreach ($candidate in @('python3', 'python')) {
-        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($null -ne $cmd -and (Test-Path -LiteralPath $pyScript -PathType Leaf)) {
-            $pyExe = $cmd.Source
-            break
-        }
-    }
-    if ($pyExe) {
-        $out = Invoke-SanitizerProcess -FilePath $pyExe -ArgumentList @($pyScript) -InputText $Text
+    # 2. Canonical Go sanitizer compiled on demand (run-48156893106
+    #    migration removed the pure-Python bootstrap fallback). GOOS/
+    #    GOARCH/CGO are cleared so the pure-Go tool always compiles for
+    #    the HOST inside any cross-compile lane.
+    $goCmd = Get-Command go -ErrorAction SilentlyContinue
+    if ($null -ne $goCmd) {
+        $oldGOOS = $env:GOOS; $oldGOARCH = $env:GOARCH; $oldCGO = $env:CGO_ENABLED
+        $env:GOOS = ''; $env:GOARCH = ''; $env:CGO_ENABLED = ''
+        Push-Location $RepoRoot
+        $out = Invoke-SanitizerProcess -FilePath $goCmd.Source -ArgumentList @('run', './cmd/cisanitize') -InputText $Text
+        Pop-Location
+        $env:GOOS = $oldGOOS; $env:GOARCH = $oldGOARCH; $env:CGO_ENABLED = $oldCGO
         if ($null -ne $out) { return (ConvertTo-LfText $out) }
+        [Console]::Error.WriteLine('[ci_capture] go run ./cmd/cisanitize failed — failing closed with the loud marker')
     }
 
     # 3. FAIL CLOSED (priority-A repair of the raw-passthrough bypass):
@@ -161,6 +162,6 @@ function Write-SanitizedChunk {
     #    the caller's step exit code is untouched (the record is
     #    diagnostic, the exit code decides the gate).
     [Console]::Error.WriteLine($marker)
-    $line = 'ERROR|platform=windows-x64|job=build-windows|step=log-capture|gate=desktop-build|command=write-sanitized-chunk|tool=Write-SanitizedChunk|source=NOT_PROVIDED_BY_TOOL|message=sanitizer and python fallback unavailable; captured chunk NOT written raw (fail closed); the producing command exit code still decides the gate'
+    $line = 'ERROR|platform=windows-x64|job=build-windows|step=log-capture|gate=desktop-build|command=write-sanitized-chunk|tool=Write-SanitizedChunk|source=NOT_PROVIDED_BY_TOOL|message=sanitizer unavailable (no CI_SANITIZER_EXE and no Go toolchain); captured chunk NOT written raw (fail closed); the producing command exit code still decides the gate'
     return (ConvertTo-LfText $line)
 }

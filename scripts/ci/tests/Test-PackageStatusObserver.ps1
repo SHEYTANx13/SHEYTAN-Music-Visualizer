@@ -4,7 +4,7 @@
 # against the FULL verification matrix: correct commit, missing commit
 # field, mismatch, trailing whitespace, LF/CRLF line endings, empty
 # output, malformed JSON and non-zero process exit. The contract MUST
-# stay identical to scripts/ci/observe_commit.py, which carries the same
+# stay identical to scripts/ci/observe_commit, which carries the same
 # matrix in scripts/ci/tests/test-package-status.sh.
 #
 # Exit 0 = every fixture PASS; nonzero = at least one FAIL.

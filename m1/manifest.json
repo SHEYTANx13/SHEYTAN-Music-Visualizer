@@ -1,0 +1,70 @@
+{
+  "product": "SHEYTAN Music Visualizer",
+  "repository": "SHEYTANx13/SHEYTAN-Music-Visualizer",
+  "workflow": "build.yml",
+  "run_id": "42376176493",
+  "attempt": "1",
+  "commit_sha": "bf50c8e5f6b1866c64a274f610fc3f7a6359d289",
+  "ref": "refs/heads/release/v1.0\"weird\\κυρία}",
+  "event": "workflow_dispatch",
+  "runner_os": "Linux",
+  "start_time_utc": "",
+  "codeql": {
+    "workflow": "codeql.yml",
+    "job": "independent-workflow",
+    "result": "NOT_APPLICABLE",
+    "note": "CodeQL is no longer invoked by build.yml; it is a standalone workflow (push/pull_request/schedule/dispatch) whose results are consolidated in that workflow's own log.txt and never gate this build."
+  },
+  "downloads": [
+    {
+      "artifact": "windows-logs-part-attempt1",
+      "outcome": "skipped"
+    },
+    {
+      "artifact": "linux-logs-part-attempt1",
+      "outcome": "success"
+    },
+    {
+      "artifact": "macos-logs-part-attempt1",
+      "outcome": "success"
+    },
+    {
+      "artifact": "android-logs-part-attempt1",
+      "outcome": "skipped"
+    }
+  ],
+  "jobs": [
+    {
+      "name": "build-windows",
+      "kind": "workflow-job",
+      "result": "skipped",
+      "result_basis": "needs.build-windows.result (workflow conclusion)",
+      "artifact": "windows-logs-part-attempt1",
+      "required": true
+    },
+    {
+      "name": "build-linux",
+      "kind": "workflow-job",
+      "result": "failure",
+      "result_basis": "needs.build-linux.result (workflow conclusion)",
+      "artifact": "linux-logs-part-attempt1",
+      "required": true
+    },
+    {
+      "name": "build-macos",
+      "kind": "workflow-job",
+      "result": "success",
+      "result_basis": "needs.build-macos.result (workflow conclusion)",
+      "artifact": "macos-logs-part-attempt1",
+      "required": true
+    },
+    {
+      "name": "build-android",
+      "kind": "workflow-job",
+      "result": "skipped",
+      "result_basis": "needs.build-android.result (workflow conclusion)",
+      "artifact": "android-logs-part-attempt1",
+      "required": true
+    }
+  ]
+}

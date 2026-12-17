@@ -8,17 +8,18 @@
 # Pinned asset (packaging/FFMPEG-TOOLS-PROVENANCE.md is the documented
 # record; internal/mediatools/manifest.json is the machine-readable
 # source of truth consumed by the in-app Media Tools & Codecs manager):
-#   URL:    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-22-12-36/ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0.tar.xz
-#   SHA256: 12b0097290a6289794d34c3b65e23962afc55c4bf03efca273bd6f052ff46811
-#   inner:  ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0/bin/ (ffmpeg, ffprobe)
+#   URL:    https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1.tar.xz
+#   SHA256: 5f0ee55e020e5dcefe44215957bd1d05502f98e82a01bd82d0d7de04420ff238
+#   inner:  ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1/bin/ (ffmpeg, ffprobe)
 #
-# Run-45042834042 repair: the previously pinned autobuild-2026-11-08-12-35
+# Run-48156893106 repair: the previously pinned autobuild-2026-11-22-12-36
 # release was ROTATED AWAY upstream (BtbN keeps a rolling window of dated
 # autobuild releases), so every download 404'd and both desktop lanes
 # failed the media-tools-pinned-install and verify-extracted-path-with-
-# spaces gates. The pin was rotated to the newest existing autobuild and
-# the 404 diagnostic below now names the rotation cause and the exact
-# re-pin procedure so the next rotation is a two-line fix, not a mystery.
+# spaces gates. The pin was rotated to the newest existing autobuild
+# (autobuild-2026-12-10-15-30) and the 404 diagnostic below names the
+# rotation cause and the exact re-pin procedure so the next rotation is a
+# two-line fix, not a mystery.
 #
 # The download is CACHED: a second call (the packaged-export proof gate)
 # reuses the verified archive and extraction instead of downloading
@@ -37,9 +38,9 @@
 # partial "trust me" result).
 set -Eeuo pipefail
 
-URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-22-12-36/ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0.tar.xz"
-SHA256="12b0097290a6289794d34c3b65e23962afc55c4bf03efca273bd6f052ff46811"
-INNER_BIN="ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0/bin"
+URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-10-15-30/ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1.tar.xz"
+SHA256="5f0ee55e020e5dcefe44215957bd1d05502f98e82a01bd82d0d7de04420ff238"
+INNER_BIN="ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1/bin"
 
 if [ -n "${SHEYTAN_MEDIA_TOOLS_CACHE_DIR:-}" ]; then
   BASE="$SHEYTAN_MEDIA_TOOLS_CACHE_DIR"
@@ -50,7 +51,7 @@ else
 fi
 mkdir -p "$BASE"
 
-ARCHIVE="$BASE/ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0.tar.xz"
+ARCHIVE="$BASE/ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1.tar.xz"
 
 if [ -s "$ARCHIVE" ] && echo "$SHA256  $ARCHIVE" | sha256sum -c - >/dev/null 2>&1; then
   echo "pinned FFmpeg archive already cached and SHA-256-verified: $ARCHIVE" >&2

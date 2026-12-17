@@ -639,7 +639,7 @@ fi
 
 # ----------------------------------------------------------------------------
 # P10: package-status commit observer, bash/python side (run-43090342995
-# item D contract). Same matrix as P9 against scripts/ci/observe_commit.py.
+# item D contract). Same matrix as P9 against scripts/ci/observe_commit.
 # ----------------------------------------------------------------------------
 if [ -f "$REPO_ROOT/scripts/ci/tests/test-package-status.sh" ]; then
   bash "$REPO_ROOT/scripts/ci/tests/test-package-status.sh" > "$T/p10.out" 2>&1

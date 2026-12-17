@@ -82,7 +82,7 @@ func Line() string {
 // jsonSnapshot is the stable machine-readable build-info shape. Field
 // names and order are part of the CI contract: the package-status
 // observers parse this JSON with typed decoders (PowerShell
-// ConvertFrom-Json, scripts/ci/observe_commit.py) and never scrape
+// ConvertFrom-Json, scripts/ci/observe_commit) and never scrape
 // human-formatted console text.
 type jsonSnapshot struct {
 	Version   string `json:"version"`

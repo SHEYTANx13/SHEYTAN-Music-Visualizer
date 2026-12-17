@@ -4,31 +4,32 @@ package render
 
 // gpu_noop_test.go — deterministic proof of the full GPU pipeline:
 // adapter → device → WGSL shader → render pass → submit → readback →
-// pixel compare. It uses the wgpu noop backend (a CPU simulation of
-// the WebGPU pipeline, registered in tests only) so the proof runs on
-// every host including headless CI. A noop backend is NEVER reported
-// as a real GPU; BackendInfo.BackendAPI == "noop" and production
-// SelectRenderer refuses noop adapters (see gpu_noop_rejected test).
+// pixel compare. It uses the wgpu Pure Go software backend (registered
+// into the test binary via the wgputest import; production binaries
+// never import it) so the proof runs on every host including headless
+// CI. A software adapter is NEVER reported as a real GPU:
+// BackendInfo.BackendAPI == "software" and DeviceClass == "software".
 
 import (
 	"image"
 	"testing"
 
-	"github.com/gogpu/wgpu"
-	_ "github.com/gogpu/wgpu/hal/noop"
+	// Registers the Pure Go software backend in THIS TEST BINARY ONLY
+	// (wgpu v0.35.x ADR-083: importing wgputest registers the software
+	// backend; production imports never include it).
+	_ "github.com/gogpu/wgpu/wgputest"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/visualizer"
 )
 
 // TestGPUPipelineRenderReadbackVerify proves the complete pipeline on
-// the noop adapter: uniforms upload, draw, submit, map, readback.
+// the software adapter: uniforms upload, draw, submit, map, readback.
 func TestGPUPipelineRenderReadbackVerify(t *testing.T) {
-	g := newGPURendererFor(&wgpu.RequestAdapterOptions{ForceFallbackAdapter: true})
+	g, info := NewGPURendererWithPreference(PrefSoftware)
 	if g == nil {
-		t.Skip("noop fallback adapter unavailable in this build")
+		t.Skip("software adapter unavailable in this build (wgpu_nosoftware or unsupported platform)")
 	}
 	defer g.Close()
-	info := g.Info()
 	if info.Backend != BackendGPU || !isSoftwareLabel(info.BackendAPI) {
 		t.Fatalf("expected software/noop adapter, got %+v", info)
 	}
@@ -75,20 +76,21 @@ func TestGPUPipelineRenderReadbackVerify(t *testing.T) {
 	}
 }
 
-// TestGPUNoopRejectedAsRealGPU ensures a noop adapter is honestly
-// labeled and never exposed as real hardware through SelectRenderer.
-func TestGPUNoopRejectedAsRealGPU(t *testing.T) {
-	g := newGPURendererFor(&wgpu.RequestAdapterOptions{ForceFallbackAdapter: true})
+// TestGPUSoftwareAdapterNeverCountsAsHardware ensures the explicitly
+// selected software adapter is honestly labeled and never exposed as
+// real hardware through SelectRenderer (whose Auto mask excludes the
+// software backend entirely).
+func TestGPUSoftwareAdapterNeverCountsAsHardware(t *testing.T) {
+	g, info := NewGPURendererWithPreference(PrefSoftware)
 	if g == nil {
-		t.Skip("noop fallback adapter unavailable in this build")
+		t.Skip("software adapter unavailable in this build (wgpu_nosoftware or unsupported platform)")
 	}
 	defer g.Close()
-	info := g.Info()
-	if isSoftwareLabel(info.BackendAPI) && !isHardwareBackend(info.BackendAPI) {
-		// honest: software/noop never counts as hardware GPU
-		if isHardwareBackend(info.BackendAPI) {
-			t.Fatalf("software backend mislabeled as hardware: %+v", info)
-		}
+	if isHardwareBackend(info.BackendAPI) {
+		t.Fatalf("software backend mislabeled as hardware: %+v", info)
+	}
+	if !isSoftwareLabel(info.BackendAPI) {
+		t.Fatalf("software backend must carry a software/noop label, got %q", info.BackendAPI)
 	}
 }
 

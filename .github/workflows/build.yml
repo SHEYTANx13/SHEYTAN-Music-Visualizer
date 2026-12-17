@@ -149,7 +149,7 @@ jobs:
       # Run 44462492262 repair: build the canonical capture-time sanitizer
       # (cmd/cisanitize) as cisanitize.exe and export its path for every
       # later Windows producer. The ASCII log contract is implemented at
-      # capture time by this binary (or the scripts/ci/sanitize_bytes.py
+      # capture time by this binary (or `go run ./cmd/cisanitize`, formerly the scripts/ci/sanitize_bytes.py
       # bootstrap fallback routed by scripts/ci/Write-SanitizedChunk.ps1)
       # and NEVER by sed.
       - name: Build sanitizer tool (cisanitize.exe)
@@ -335,7 +335,7 @@ jobs:
         run: |
           Set-StrictMode -Version 3.0
           # COMPACT-PACKAGE STATUS FIELDS (run 43712071111 schema, written
-          # by scripts/ci/write-package-status.py from PERSISTED gate
+          # by the pure-Go scripts/ci/write-package-status from PERSISTED gate
           # evidence only): package_status, ffmpeg_binaries_bundled,
           # media_tools_downloader_fixture, app_launch_self_check,
           # h264_export_proof, h265_software_export_proof. The decision
@@ -560,13 +560,26 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
+      # Run-48156893106 pure-Go CI migration: prebuild the pure-Go CI
+      # helper tools as HOST binaries (go run would swallow the child's
+      # exit code; the fail-closed contracts need exact rc passthrough).
+      - name: Build pure-Go CI tools (host binaries)
+        run: |
+          mkdir -p bin/ci-tools
+          go build -o bin/ci-tools/read_package_status ./scripts/ci/read_package_status
+          go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest
+          go build -o bin/ci-tools/observe_commit ./scripts/ci/observe_commit
+          go build -o bin/ci-tools/jsonfield ./scripts/ci/jsonfield
+          go build -o bin/ci-tools/write-package-status ./scripts/ci/write-package-status
+          go build -o bin/ci-tools/validate-apk ./scripts/ci/validate-apk
+
 
       # Run 44462492262 repair: build the canonical capture-time sanitizer
       # (cmd/cisanitize, package internal/asciilog) and export it for every
       # later step, including the CI_SANITIZER_BIN used by
       # scripts/ci/capture.sh (ci_capture) inside the gate runner. The
       # ASCII log contract is implemented at capture time by this binary
-      # (or the scripts/ci/sanitize_bytes.py bootstrap fallback) and NEVER
+      # (or the former scripts/ci/sanitize_bytes.py bootstrap fallback, now `go run ./cmd/cisanitize`) and NEVER
       # by sed.
       - name: Build sanitizer tool
         run: |
@@ -791,7 +804,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           # COMPACT-PACKAGE STATUS FIELDS (run 43712071111 schema, written
-          # by scripts/ci/write-package-status.py from PERSISTED gate
+          # by the pure-Go scripts/ci/write-package-status from PERSISTED gate
           # evidence only): package_status, ffmpeg_binaries_bundled,
           # media_tools_downloader_fixture, app_launch_self_check,
           # h264_export_proof, h265_software_export_proof. The decision is
@@ -804,12 +817,13 @@ jobs:
           h264='NOT RUN'
           h265='NOT RUN'
           if [ -s ci-logs/package-status-linux.json ]; then
-            # One-line python (YAML literal block: no un-indented
-            # continuation lines); shlex-quoted key=value output is
-            # eval-safe, and a malformed record leaves the fail-closed
-            # defaults in place (python exits nonzero, || true, empty
-            # substitution).
-            read_status="$(python3 -c 'import json,shlex; d=json.load(open("ci-logs/package-status-linux.json")); print("status="+shlex.quote(str(d.get("package_status","UNAVAILABLE")))); print("bundled="+("true" if d.get("ffmpeg_binaries_bundled",True) else "false")); print("downloader="+shlex.quote(str(d.get("media_tools_downloader_fixture","SKIPPED")))); print("self_check="+shlex.quote(str(d.get("app_launch_self_check","FAIL")))); print("h264="+shlex.quote(str(d.get("h264_export_proof","NOT RUN")))); print("h265="+shlex.quote(str(d.get("h265_software_export_proof","NOT RUN"))))' 2>/dev/null || true)"
+            # Pure-Go reader (run-48156893106 migration): shlex-quoted
+            # key=value output is eval-safe, and a malformed record
+            # leaves the fail-closed defaults in place (missing file or
+            # malformed JSON prints nothing, || true, empty
+            # substitution). GOOS/GOARCH/CGO are cleared so the pure-Go
+            # helper always compiles for the HOST inside any lane.
+            read_status="$(bin/ci-tools/read_package_status --fields status,bundled,downloader,self_check,h264,h265 ci-logs/package-status-linux.json 2>/dev/null || true)"
             if [ -n "$read_status" ]; then
               eval "$read_status"
             fi
@@ -863,11 +877,10 @@ jobs:
           # persisted evidence fields next to the package_status verdict.
           bundled=true; downloader=SKIPPED; self_check=FAIL; h264='NOT RUN'; h265='NOT RUN'
           if [ -s ci-logs/package-status-linux.json ]; then
-            # One-line python (YAML literal block: no un-indented
-            # continuation lines); shlex-quoted key=value output is
-            # eval-safe, and a malformed record leaves the fail-closed
-            # defaults in place.
-            fields="$(python3 -c 'import json,shlex; d=json.load(open("ci-logs/package-status-linux.json")); print("bundled="+("true" if d.get("ffmpeg_binaries_bundled",True) else "false")); print("downloader="+shlex.quote(str(d.get("media_tools_downloader_fixture","SKIPPED")))); print("self_check="+shlex.quote(str(d.get("app_launch_self_check","FAIL")))); print("h264="+shlex.quote(str(d.get("h264_export_proof","NOT RUN")))); print("h265="+shlex.quote(str(d.get("h265_software_export_proof","NOT RUN"))))' 2>/dev/null || true)"
+            # Pure-Go reader (run-48156893106 migration); shlex-quoted
+            # key=value output is eval-safe, and a malformed record
+            # leaves the fail-closed defaults in place.
+            fields="$(bin/ci-tools/read_package_status --fields bundled,downloader,self_check,h264,h265 ci-logs/package-status-linux.json 2>/dev/null || true)"
             if [ -n "$fields" ]; then
               eval "$fields"
             fi
@@ -1377,7 +1390,7 @@ jobs:
       # and export CI_SANITIZER_BIN for scripts/ci/capture.sh (used by
       # scripts/build/build-android.sh via ci_capture). The ASCII log
       # contract is implemented at capture time by this binary (or the
-      # scripts/ci/sanitize_bytes.py bootstrap fallback) and NEVER by sed.
+      # `go run ./cmd/cisanitize` fallback) and NEVER by sed.
       - name: Build sanitizer tool
         run: |
           set -Eeuo pipefail
@@ -1473,7 +1486,7 @@ jobs:
               #    (dl_android*.go, errno_android*.go and
               #    syscall_arm64.go are all arm64-gated), so a universal
               #    all-ABI APK cannot compile with the linked GPU renderer
-              #    profile. The gate (validate-apk.py) and the artifact
+              #    profile. The gate (the pure-Go validate-apk tool) and the artifact
               #    name are arm64-specific, so the build scope is arm64.
               # 3. CGO_ENABLED=1 stays: the oto android driver's oboe
               #    binding (binding_android.cpp) is cgo-only. The run
@@ -1510,7 +1523,7 @@ jobs:
             test -s "$apk" || { echo "ERROR: APK missing or empty"; exit 1; }
             size=$(wc -c < "$apk")
             echo "apk_size_bytes=$size"
-            python3 scripts/ci/validate-apk.py "$apk"
+            bin/ci-tools/validate-apk "$apk"
             if command -v apkanalyzer >/dev/null 2>&1; then
               pkgid="$(apkanalyzer manifest package-id "$apk" 2>/dev/null || true)"
               echo "apkanalyzer package-id=${pkgid:-unavailable}"
@@ -1680,7 +1693,7 @@ jobs:
             echo "[section] downloaded evidence tree"
             find ci-parts -maxdepth 4 -type f -printf '%P\n' | sort || true
           } | tee ci-parts/download-diagnostics.txt
-          # Deterministic manifest via scripts/ci/write-manifest.py (stdlib
+          # Deterministic manifest via scripts/ci/write-manifest (pure Go, stdlib
           # json, env-only inputs, temp-file + fsync + atomic rename, self-
           # validated, diagnostics emitted). Run-42376176493 root cause: the
           # previous jq-only writer left a ZERO-BYTE manifest.json behind
@@ -1690,11 +1703,11 @@ jobs:
           # environment-derived results with coverage UNVERIFIED. jq is no
           # longer load-bearing anywhere in this step; a missing tool can
           # no longer produce a plausible-but-empty manifest.
-          command -v python3 >/dev/null 2>&1 || {
-            echo "ERROR: python3 not found on PATH — manifest cannot be written; failing closed instead of leaving an empty manifest"
+          command -v go >/dev/null 2>&1 || {
+            echo "ERROR: go not found on PATH — manifest cannot be written; failing closed instead of leaving an empty manifest"
             exit 127
           }
-          python3 scripts/ci/write-manifest.py --profile caller --out ci-parts/manifest.json
+          bin/ci-tools/write-manifest --profile caller --out ci-parts/manifest.json
           echo "final manifest check: $(wc -c < ci-parts/manifest.json) bytes, path $PWD/ci-parts/manifest.json"
           test -s ci-parts/manifest.json || { echo "ERROR: manifest missing or empty after validated write (unreachable fail-closed)"; exit 1; }
 
@@ -2081,6 +2094,26 @@ jobs:
       # scripts/ci/tests/test-publish-artifact-names.sh.
       - name: Bootstrap CI log directories (guaranteed evidence)
         run: bash scripts/ci/bootstrap-logs.sh
+
+      # Run-48156893106 pure-Go CI migration: the publisher's candidate
+      # re-validation runs the pure-Go validator scripts/ci/
+      # validate-candidates via `go run`; the toolchain must exist in
+      # this job. go.mod's toolchain directive stays the version
+      # authority (same contract as every other lane).
+      - name: Setup Go (publisher re-validation tooling)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      # Run-48156893106 migration: the APK validator runs as a prebuilt
+      # HOST binary (exact exit-code passthrough; GOOS/GOARCH cross env
+      # can never affect it).
+      - name: Build pure-Go CI tools (host binaries)
+        run: |
+          mkdir -p bin/ci-tools
+          go build -o bin/ci-tools/validate-apk ./scripts/ci/validate-apk
+
 
       # Run-46792408706 repair (THE final-gate defect): the download
       # names below must be the names the artifacts ACTUALLY carry.

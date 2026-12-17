@@ -23,7 +23,7 @@
 # proves the app-managed path with the media-tools gates plus REAL
 # h264/hevc exports from the extracted package. The package-status
 # record is derived from PERSISTED evidence only
-# (scripts/ci/write-package-status.py).
+# (scripts/ci/write-package-status, pure Go).
 #
 # Contract:
 #   - Every command's stdout+stderr is captured from the first byte into
@@ -70,7 +70,7 @@ export CI_LOG_FILE
 : >"$CI_LOG_FILE" # fresh local run; the packaged copy is evidence/phase2-build.log
 
 # Persisted-evidence reset (run 43712071111): the export-proof result
-# files consumed by scripts/ci/write-package-status.py are rewritten by
+# files consumed by scripts/ci/write-package-status are rewritten by
 # the verify-extracted-path-with-spaces gate on every run; leftovers
 # from an earlier LOCAL run must never survive as stale PASS evidence.
 rm -f "$LOG_DIR/export-proof-h264.result.txt" "$LOG_DIR/export-proof-h265.result.txt"
@@ -286,7 +286,7 @@ if [ "$MODE" = "desktop" ]; then
 
   # Package-status evidence note (run 43712071111): the record is
   # derived from PERSISTED gate results by
-  # scripts/ci/write-package-status.py AFTER every gate has run —
+  # scripts/ci/write-package-status AFTER every gate has run —
   # quality gates that execute later (race/export/audio/gpu/studio/
   # GUI/govulncheck) are part of that persisted evidence, so a later
   # failure downgrades the record to TEST_ONLY instead of being
@@ -540,7 +540,7 @@ if [ "$MODE" = "desktop" ]; then
     # pair. Both codecs (h264 default, hevc software) are validated
     # with the app-managed ffprobe; the verdicts are PERSISTED to
     # ci-logs/export-proof-h264.result.txt / export-proof-h265.result.txt
-    # (PASS <out> / FAIL <reason>) for scripts/ci/write-package-status.py.
+    # (PASS <out> / FAIL <reason>) for scripts/ci/write-package-status.
     if [ -s "$TARBALL" ]; then
       SPACES_BASE="$(mktemp -d)"
       SPACES_DIR="$SPACES_BASE/SHEYTAN Spaces Dir"
@@ -619,21 +619,13 @@ if [ "$MODE" = "desktop" ]; then
             rc=1
             continue
           fi
-          if ! RESULT="$(printf "%s" "$PROBE_JSON" | python3 -c "
-import json, sys
-doc = json.load(sys.stdin)
-stream = (doc.get(\"streams\") or [{}])[0]
-duration = float((doc.get(\"format\") or {}).get(\"duration\") or 0)
-print(stream.get(\"codec_name\", \"\"), int(stream.get(\"nb_read_frames\") or 0), duration)
-")"; then
+          if ! CODEC_NAME="$(printf "%s" "$PROBE_JSON" | run_jsonfield --path streams.0.codec_name --default "" 2>/dev/null)" \
+             || ! FRAMES="$(printf "%s" "$PROBE_JSON" | run_jsonfield --path streams.0.nb_read_frames --default 0 2>/dev/null)" \
+             || ! DURATION="$(printf "%s" "$PROBE_JSON" | run_jsonfield --path format.duration --default 0 2>/dev/null)"; then
             fail_proof "$codec" "app-managed ffprobe output for $codec could not be parsed"
             rc=1
             continue
           fi
-          CODEC_NAME="${RESULT%% *}"
-          REST="${RESULT#* }"
-          FRAMES="${REST%% *}"
-          DURATION="${REST#* }"
           SIZE="$(stat -c%s "$OUT")"
           echo "  $codec: codec=$CODEC_NAME frames=$FRAMES duration=${DURATION}s size=$SIZE bytes"
           PROOF_FAILURES=""
@@ -645,7 +637,7 @@ print(stream.get(\"codec_name\", \"\"), int(stream.get(\"nb_read_frames\") or 0)
           if [ "$FRAMES_N" -lt 28 ] || [ "$FRAMES_N" -gt 32 ]; then
             PROOF_FAILURES="${PROOF_FAILURES:+$PROOF_FAILURES; }frame count $FRAMES is not ~30 (30 fps x 1 s)"
           fi
-          DURATION_OK="$(python3 -c "import sys; d=float(sys.argv[1] or 0); print(1 if 0.8 <= d <= 1.25 else 0)" "$DURATION" 2>/dev/null || echo 0)"
+          DURATION_OK="$(awk "BEGIN { d = ARGV[1] + 0; print (d >= 0.8 && d <= 1.25) ? 1 : 0 }" "$DURATION" 2>/dev/null || echo 0)"
           if [ "$DURATION_OK" != "1" ]; then
             PROOF_FAILURES="${PROOF_FAILURES:+$PROOF_FAILURES; }duration ${DURATION}s is not ~1 s"
           fi
@@ -668,15 +660,26 @@ print(stream.get(\"codec_name\", \"\"), int(stream.get(\"nb_read_frames\") or 0)
       # COMMIT OBSERVER (run 43090342995 item D repair): the observed
       # commit comes exclusively from the machine-readable
       # --build-info-json output of BOTH the built executable and the
-      # extracted-package executable, parsed as typed JSON via
-      # scripts/ci/observe_commit.py (never a regex over human
-      # --version text). Human --version output stays user-facing only.
-      # The PERSISTED package-status record itself is written by
-      # scripts/ci/write-package-status.py at the END of this script,
+      # extracted-package executable, parsed as typed JSON via the
+      # pure-Go tool scripts/ci/observe_commit (never a regex over
+      # human --version text). Human --version output stays user-facing
+      # only. The PERSISTED package-status record itself is written by
+      # scripts/ci/write-package-status at the END of this script,
       # after every gate has produced its evidence. The commit_* values
       # were initialized to their honest defaults before staging; this
-      # block overwrites them with the observed evidence.
-      OBSERVER="$REPO_ROOT/scripts/ci/observe_commit.py"
+      # block overwrites them with the observed evidence. Both helpers
+      # run with GOOS/GOARCH/CGO cleared so a pure-Go helper always
+      # compiles for the HOST inside any cross-compile lane.
+      if [ ! -x "$REPO_ROOT/bin/ci-tools/observe_commit" ] || [ ! -x "$REPO_ROOT/bin/ci-tools/jsonfield" ]; then
+        mkdir -p "$REPO_ROOT/bin/ci-tools"
+        (cd "$REPO_ROOT" && env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/observe_commit ./scripts/ci/observe_commit \
+          && env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/jsonfield ./scripts/ci/jsonfield) || {
+          echo "ERROR: pure-Go CI tool build failed (observe_commit/jsonfield)" >&2
+          exit 1
+        }
+      fi
+      run_observer() { "$REPO_ROOT/bin/ci-tools/observe_commit" "$@"; }
+      run_jsonfield() { "$REPO_ROOT/bin/ci-tools/jsonfield" "$@"; }
       bi_line=""
       bi_rc="1"
       # Run-43541087097 repair: pass the REAL --build-info-json exit
@@ -686,9 +689,9 @@ print(stream.get(\"codec_name\", \"\"), int(stream.get(\"nb_read_frames\") or 0)
       if bi_line="$(./bin/sheytan-music-visualizer --build-info-json 2>/dev/null)"; then
         bi_rc="0"
       fi
-      built_json="$(printf '%s' "$bi_line" | python3 "$OBSERVER" "$commit_expected" "$bi_rc" || true)"
-      commit_observed="$(printf '%s' "$built_json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("observed","not-observed"))' 2>/dev/null || echo not-observed)"
-      built_verified="$(printf '%s' "$built_json" | python3 -c 'import json,sys; print("true" if json.load(sys.stdin).get("verified") else "false")' 2>/dev/null || echo false)"
+      built_json="$(printf '%s' "$bi_line" | run_observer "$commit_expected" "$bi_rc" || true)"
+      commit_observed="$(printf '%s' "$built_json" | run_jsonfield --key observed --default not-observed 2>/dev/null || echo not-observed)"
+      built_verified="$(printf '%s' "$built_json" | run_jsonfield --bool verified 2>/dev/null || echo false)"
 
       VERIFY_DIR="$(mktemp -d)"
       ex_verified="false"
@@ -699,9 +702,9 @@ print(stream.get(\"codec_name\", \"\"), int(stream.get(\"nb_read_frames\") or 0)
         if ex_line="$("$VERIFY_DIR/SHEYTAN-Music-Visualizer-linux-x64/sheytan-music-visualizer" --build-info-json 2>/dev/null)"; then
           ex_rc="0"
         fi
-        extracted_json="$(printf '%s' "$ex_line" | python3 "$OBSERVER" "$commit_expected" "$ex_rc" || true)"
-        commit_extracted_observed="$(printf '%s' "$extracted_json" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("observed","not-observed"))' 2>/dev/null || echo not-observed)"
-        ex_verified="$(printf '%s' "$extracted_json" | python3 -c 'import json,sys; print("true" if json.load(sys.stdin).get("verified") else "false")' 2>/dev/null || echo false)"
+        extracted_json="$(printf '%s' "$ex_line" | run_observer "$commit_expected" "$ex_rc" || true)"
+        commit_extracted_observed="$(printf '%s' "$extracted_json" | run_jsonfield --key observed --default not-observed 2>/dev/null || echo not-observed)"
+        ex_verified="$(printf '%s' "$extracted_json" | run_jsonfield --bool verified 2>/dev/null || echo false)"
       fi
       rm -rf "$VERIFY_DIR"
 
@@ -709,7 +712,7 @@ print(stream.get(\"codec_name\", \"\"), int(stream.get(\"nb_read_frames\") or 0)
         commit_verified="true"
         commit_reason=""
       else
-        commit_reason="built_verified=$built_verified extracted_verified=$ex_verified (see observe_commit.py contract)"
+        commit_reason="built_verified=$built_verified extracted_verified=$ex_verified (see the observe_commit contract)"
       fi
     else
       skip_gate verify-extracted-path-with-spaces "tarball not created"
@@ -1020,7 +1023,7 @@ CI_TOOL_CONTEXT="gate:go-test-race" ci_capture "$JOB" go-test-race go test -race
 
   # ---- package-status record from PERSISTED EVIDENCE (run 43712071111) --
   # CONTRACT: ci-logs/package-status-linux.json is derived by the
-  # canonical writer scripts/ci/write-package-status.py from PERSISTED
+  # canonical writer scripts/ci/write-package-status (pure Go) from PERSISTED
   # evidence ONLY — the per-gate verdict JSONs in
   # ci-logs/gate-results/<gate>.result.json, the export-proof result
   # files (export-proof-h264/h265.result.txt) and an actual scan of the
@@ -1029,8 +1032,15 @@ CI_TOOL_CONTEXT="gate:go-test-race" ci_capture "$JOB" go-test-race go test -race
   # commit verification, package-gate failures, the bundled-media-tools
   # scan and the media/export proofs into VERIFIED / TEST_ONLY /
   # UNAVAILABLE semantics — identical to the Windows side).
-  if command -v python3 >/dev/null 2>&1; then
-    if python3 "$REPO_ROOT/scripts/ci/write-package-status.py" \
+  if command -v go >/dev/null 2>&1; then
+    if [ ! -x "$REPO_ROOT/bin/ci-tools/write-package-status" ]; then
+      mkdir -p "$REPO_ROOT/bin/ci-tools"
+      (cd "$REPO_ROOT" && env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/write-package-status ./scripts/ci/write-package-status) || {
+        echo "ERROR: pure-Go CI tool build failed (write-package-status)" >&2
+        fail_gate package-status-record
+      }
+    fi
+    if "$REPO_ROOT/bin/ci-tools/write-package-status" \
       --platform linux-x64 \
       --package "$TARBALL" \
       --package-file "dist/SHEYTAN-Music-Visualizer-linux-x64.tar.gz" \
@@ -1044,11 +1054,11 @@ CI_TOOL_CONTEXT="gate:go-test-race" ci_capture "$JOB" go-test-race go test -race
       --commit-reason "$commit_reason"; then
       :
     else
-      echo "ERROR: write-package-status.py failed with exit code $? — failing closed (never fabricate a status record)"
+      echo "ERROR: write-package-status failed with exit code $? — failing closed (never fabricate a status record)"
       fail_gate package-status-record
     fi
   else
-    echo "ERROR: python3 not found on PATH — ci-logs/package-status-linux.json cannot be written; failing closed (never fabricate a status record)"
+    echo "ERROR: go not found on PATH — ci-logs/package-status-linux.json cannot be written; failing closed (never fabricate a status record)"
     fail_gate package-status-record
   fi
   [ -s "$LOG_DIR/package-status-linux.json" ] || fail_gate package-status-record

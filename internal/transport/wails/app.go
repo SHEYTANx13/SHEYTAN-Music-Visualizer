@@ -234,6 +234,11 @@ func BuildApp(st *studio.Studio, lg *logging.Log) *application.App {
 		svc.handleDroppedFiles(ev.Context().DroppedFiles())
 	})
 
+	// Roadmap fullscreen contract (run-48156893106 slice): attach the
+	// single fullscreen authority — persisted intent restored at
+	// startup, F11 toggles, Escape exits observed fullscreen only.
+	WireFullscreen(win, win, lg.Logger())
+
 	return app
 }
 

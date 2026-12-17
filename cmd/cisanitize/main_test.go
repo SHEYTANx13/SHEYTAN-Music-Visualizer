@@ -8,7 +8,7 @@ import (
 )
 
 // The fixture corpus below mirrors internal/asciilog's redact_test.go
-// corpus and scripts/ci/sanitize_bytes.py --self-test; the portable test
+// corpus and the cisanitize --self-test mode; the portable test
 // (scripts/ci/tests/test-sanitizer-portable.sh) additionally proves the
 // Go binary and the Python fallback emit identical bytes for the same
 // inputs. Fake token shapes only: every secret here is a realistic

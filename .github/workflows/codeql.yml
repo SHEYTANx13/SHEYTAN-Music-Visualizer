@@ -83,6 +83,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # only build-linux/build-windows save Go caches
+      # Run-48156893106 migration: prebuild the pure-Go manifest writer
+      # as a HOST binary (exact exit-code passthrough for fail-closed).
+      - name: Build pure-Go CI tools (host binaries)
+        run: |
+          mkdir -p bin/ci-tools
+          go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest
+
 
       # Keep the install result in a file because this block is piped to tee
       # and therefore executes in a subshell. The `||` captures the complete
@@ -352,20 +359,20 @@ jobs:
           } | tee ci-parts/download-diagnostics.txt
 
           # The aggregate CodeQL result (success only when BOTH analyze jobs
-          # succeeded) is derived and validated inside write-manifest.py.
+          # succeeded) is derived and validated inside the pure-Go write-manifest tool.
 
-          # Deterministic manifest via scripts/ci/write-manifest.py (stdlib
+          # Deterministic manifest via scripts/ci/write-manifest (pure Go, stdlib
           # json, env-only inputs, temp-file + fsync + atomic rename, self-
           # validated). Run-42376176493 repair: the jq-only writer in the
           # caller workflow produced a zero-byte manifest when jq was
           # unavailable; the same class of failure is impossible here, and
-          # a missing python3 fails the step instead of leaving an empty
+          # a missing go toolchain fails the step instead of leaving an empty
           # manifest behind.
-          command -v python3 >/dev/null 2>&1 || {
-            echo "ERROR: python3 not found on PATH — manifest cannot be written; failing closed instead of leaving an empty manifest"
+          command -v go >/dev/null 2>&1 || {
+            echo "ERROR: go not found on PATH — manifest cannot be written; failing closed instead of leaving an empty manifest"
             exit 127
           }
-          python3 scripts/ci/write-manifest.py --profile codeql --out ci-parts/manifest.json
+          bin/ci-tools/write-manifest --profile codeql --out ci-parts/manifest.json
           echo "final manifest check: $(wc -c < ci-parts/manifest.json) bytes, path $PWD/ci-parts/manifest.json"
           test -s ci-parts/manifest.json || { echo "ERROR: manifest missing or empty after validated write (unreachable fail-closed)"; exit 1; }
 

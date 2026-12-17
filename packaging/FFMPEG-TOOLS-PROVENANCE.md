@@ -20,14 +20,14 @@ a scrubbed PATH — the binaries never enter the uploaded archives.
 
 | Field | Value |
 | --- | --- |
-| Upstream version | FFmpeg n9.0.2 (9.0.2 release branch; latest stable of the 9.0 line at execution time) |
-| Build source | BtbN/FFmpeg-Builds release tag `autobuild-2026-11-22-12-36`, git source snapshot `n9.0.2-61-gd59078794d` (run-45042834042 rotation: the previous `autobuild-2026-11-08-12-35` pin was removed upstream and every download 404'd) |
-| Linux x64 asset | `ffmpeg-n9.0.2-61-gd59078794d-linux64-gpl-9.0.tar.xz` |
-| Linux SHA-256 | `12b0097290a6289794d34c3b65e23962afc55c4bf03efca273bd6f052ff46811` |
-| Windows x64 asset | `ffmpeg-n9.0.2-61-gd59078794d-win64-gpl-9.0.zip` |
-| Windows SHA-256 | `438a2555f30ab84368e888b654c7e30fa8797d02ecb8da67d67f3afefc4ce64e` |
-| Observed binary version string | `ffmpeg version n9.0.2-61-gd59078794d-20261122` (verified locally for the Linux build on 2026-11-23 from the pinned archive itself; the Windows zip is verified by the Windows packaging gate from the extracted binaries) |
-| Build configuration (observed, Linux) | `--enable-gpl --enable-version3`; **no `--enable-nonfree`**; `libx264` and `libopenh264` H.264 encoders present |
+| Upstream version | FFmpeg n9.1 (9.1 release branch snapshot `n9.1-34-g0cad0744d7`) |
+| Build source | BtbN/FFmpeg-Builds release tag `autobuild-2026-12-10-15-30`, git source snapshot `n9.1-34-g0cad0744d7` (run-48156893106 rotation: the previous `autobuild-2026-11-22-12-36` pin was removed upstream and every download 404'd — both desktop lanes failed `media-tools-pinned-install` and `verify-extracted-path-with-spaces`) |
+| Linux x64 asset | `ffmpeg-n9.1-34-g0cad0744d7-linux64-gpl-9.1.tar.xz` |
+| Linux SHA-256 | `5f0ee55e020e5dcefe44215957bd1d05502f98e82a01bd82d0d7de04420ff238` |
+| Windows x64 asset | `ffmpeg-n9.1-34-g0cad0744d7-win64-gpl-9.1.zip` |
+| Windows SHA-256 | `6cf03dd7d3c6ef2a2f7fd75773c1a4103af6f7cd24d1af4f998e63b749907102` |
+| Observed binary version string | `ffmpeg version n9.1-34-g0cad0744d7-20261210` (verified locally on 2026-12-17 from the pinned archive itself: the Linux tar.xz was downloaded, digest-verified and extracted and the binary was run; the Windows zip SHA-256 was verified the same day by downloading the pinned archive and hashing it, and its extracted binaries are re-verified functionally by the Windows packaging gate) |
+| Build configuration (observed, Linux) | `--enable-gpl --enable-version3`; **no `--enable-nonfree`**; `libx264` and `libopenh264` H.264 encoders present (verified from the extracted binary's configuration string on 2026-12-17) |
 
 ## Why this build
 
@@ -53,13 +53,13 @@ GPL-3.0-or-later (with the GPL-2.0-or-later option the project also
 offers). The packages ship:
 
 * `tools/ffmpeg/COPYING.GPLv2` and `tools/ffmpeg/COPYING.GPLv3`
-  (verbatim from the FFmpeg n9.0.2 source tree, also committed under
+  (verbatim from the FFmpeg source tree, also committed under
   `packaging/ffmpeg-licenses/` in this repository).
 * `tools/ffmpeg/FFMPEG-TOOLS-PROVENANCE.txt` — the machine-generated
   record of the asset URL, SHA-256, observed `-version`/`-buildconf`
   summary and encoder checks of the exact staged binaries.
 * The corresponding-source offer: the FFmpeg source for git commit
-  `d4070a14ce` (tag `n9.0.2` plus 48 commits) is available from
+  `0cad0744d7` (tag `n9.1` plus 34 commits) is available from
   `https://ffmpeg.org/download.html` and
   `https://github.com/FFmpeg/FFmpeg`; the build scripts that produced
   these binaries are published in

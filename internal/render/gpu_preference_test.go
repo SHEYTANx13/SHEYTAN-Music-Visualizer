@@ -4,8 +4,9 @@ package render
 
 // gpu_preference_test.go — tests for the backend preference model, the
 // uniform layout contract between the Go side and the WGSL Params
-// struct, and honest fallback reporting. The noop adapter (imported in
-// tests only) proves the pipeline; it is never reported as hardware.
+// struct, and honest fallback reporting. The Pure Go software adapter
+// (registered in the test binary via wgputest) proves the pipeline; it
+// is never reported as hardware.
 
 import (
 	"image"
@@ -15,8 +16,7 @@ import (
 	"testing"
 
 	"github.com/gogpu/gputypes"
-	"github.com/gogpu/wgpu"
-	_ "github.com/gogpu/wgpu/hal/noop"
+	_ "github.com/gogpu/wgpu/wgputest" // registers the software backend in the test binary only
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/visualizer"
 )
@@ -214,9 +214,9 @@ func TestWGSLParamsContractMatchesGoLayout(t *testing.T) {
 // frame difference cannot satisfy it, and prints a bounded diagnostic on
 // failure (adapter, uniform length, lane offsets, per-channel max diff).
 func TestPaletteReachesGPUShader(t *testing.T) {
-	g := newGPURendererFor(&wgpu.RequestAdapterOptions{ForceFallbackAdapter: true})
+	g, _ := NewGPURendererWithPreference(PrefSoftware)
 	if g == nil {
-		t.Skip("noop fallback adapter unavailable in this build")
+		t.Skip("software adapter unavailable in this build (wgpu_nosoftware or unsupported platform)")
 	}
 	defer g.Close()
 
@@ -335,9 +335,9 @@ func TestPaletteSelectionClampsInvalidIDs(t *testing.T) {
 // the software adapter and is labelled as such — it never claims a
 // physical GPU.
 func TestSoftwareAdapterIsLabelledHonest(t *testing.T) {
-	g := newGPURendererFor(&wgpu.RequestAdapterOptions{ForceFallbackAdapter: true})
+	g, _ := NewGPURendererWithPreference(PrefSoftware)
 	if g == nil {
-		t.Skip("noop fallback adapter unavailable in this build")
+		t.Skip("software adapter unavailable in this build (wgpu_nosoftware or unsupported platform)")
 	}
 	defer g.Close()
 	info := g.Info()
@@ -439,6 +439,10 @@ func TestSelectRendererReportsHonestReason(t *testing.T) {
 
 // TestExplicitBackendMaskContract documents the mapping from
 // preference to instance backend mask for the pinned wgpu version.
+// Under ADR-083 (wgpu v0.35.x) the software backend is selected ONLY
+// through the explicit BackendsSoftware mask; the production default
+// (Auto) enables every HARDWARE backend including the GL fallback and
+// never software.
 func TestExplicitBackendMaskContract(t *testing.T) {
 	if instanceBackendsFor(PrefVulkan) != 1<<uint(gputypes.BackendVulkan) {
 		t.Fatal("vulkan preference must restrict the instance to the Vulkan backend")
@@ -446,7 +450,17 @@ func TestExplicitBackendMaskContract(t *testing.T) {
 	if instanceBackendsFor(PrefDX12) != 1<<uint(gputypes.BackendDX12) {
 		t.Fatal("dx12 preference must restrict the instance to the DX12 backend")
 	}
-	if instanceBackendsFor(PrefAuto) == 0 {
-		t.Fatal("auto preference must keep primary backends enabled")
+	if instanceBackendsFor(PrefSoftware) != gputypes.BackendsSoftware {
+		t.Fatal("software preference must restrict the instance to the BackendsSoftware mask")
+	}
+	auto := instanceBackendsFor(PrefAuto)
+	if auto == 0 {
+		t.Fatal("auto preference must keep hardware backends enabled")
+	}
+	if auto&gputypes.BackendsSoftware != 0 {
+		t.Fatal("auto preference must NEVER enable the software backend (hardware-only default)")
+	}
+	if auto&gputypes.BackendsGL == 0 {
+		t.Fatal("auto preference must keep the GL fallback backend enabled")
 	}
 }

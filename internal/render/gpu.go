@@ -23,25 +23,34 @@ import (
 
 	"github.com/gogpu/gputypes"
 	"github.com/gogpu/wgpu"
-	_ "github.com/gogpu/wgpu/hal/allbackends"
 
 	"github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/visualizer"
 )
 
 // instanceBackendsFor maps the preference onto the instance backend
-// mask (the pinned github.com/gogpu/wgpu v0.34.7 API: the instance only
-// enumerates adapters from backends enabled in this mask; provider
-// priority orders Vulkan → DX12 → GL → software).
+// mask (github.com/gogpu/wgpu v0.35.12 API, ADR-083: platform hardware
+// backends AND the Pure Go software backend register by default; an
+// adapter is only enumerated from backends enabled in this mask, and
+// the software backend is selectable EXCLUSIVELY through the explicit
+// BackendsSoftware mask — a hardware-only request never falls back to
+// it). Hardware priority orders Vulkan → Metal → DX12 → GL.
 func instanceBackendsFor(p Preference) gputypes.Backends {
 	switch p {
 	case PrefVulkan:
 		return gputypes.BackendsVulkan
 	case PrefDX12:
 		return gputypes.BackendsDX12
+	case PrefSoftware:
+		// Software is chosen explicitly through the BackendsSoftware mask
+		// (never by the hardware default set, never by ForceFallbackAdapter
+		// alone).
+		return gputypes.BackendsSoftware
 	default:
-		// Auto and Software use the default primary mask; Software is
-		// enforced via ForceFallbackAdapter on the adapter request.
-		return gputypes.BackendsPrimary
+		// Auto uses every hardware backend including the GL fallback
+		// (BackendsAll deliberately excludes the software backend, so a
+		// headless host yields no adapter instead of a silent CPU-shader
+		// path mislabeled as GPU).
+		return gputypes.BackendsAll
 	}
 }
 
@@ -371,7 +380,7 @@ func newGPURendererFull(p Preference, opts ...*wgpu.RequestAdapterOptions) (*GPU
 		g.releaseGPU()
 		return nil, g.info
 	}
-	if p == PrefVulkan && api != "vulkan" || p == PrefDX12 && api != "dx12" {
+	if p == PrefVulkan && api != "vulkan" || p == PrefDX12 && api != "dx12" || p == PrefSoftware && api != "software" {
 		// Defense in depth: the backend mask should make this
 		// impossible; if a backend mismatch ever occurs it is recorded,
 		// never silently relabeled.
@@ -391,6 +400,10 @@ func backendName(b gputypes.Backend) string {
 		return "metal"
 	case gputypes.BackendGL:
 		return "gl"
+	case gputypes.BackendSoftware:
+		return "software"
+	case gputypes.BackendBrowserWebGPU:
+		return "browser-webgpu"
 	default:
 		return "unknown"
 	}

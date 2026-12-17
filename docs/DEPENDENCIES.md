@@ -1,5 +1,31 @@
 # Dependencies — exact upgrade record (2026-11-16 v3 work order)
 
+## Run 48156893106 upgrades (2026-12-17)
+
+- **Go toolchain go1.27.4 → go1.27.5** (`go.mod` toolchain directive; every
+  `actions/setup-go` lane reads `go-version-file: go.mod`, so the hosted
+  lanes move with this single line). Verified: `go version go1.27.5
+  linux/amd64` from the official tarball.
+- **github.com/gogpu/wgpu v0.34.15 → v0.35.12** (direct): ADR-083 backend
+  registration migration in `internal/render` (see the run's CHANGELOG
+  entry). MVS-driven companions: `gogpu/gputypes v0.9.2 → v0.9.3`,
+  `gogpu/gpucontext → v0.32.3`, `gogpu/naga → v0.22.9` (the versions the
+  v0.35.12 graph requires; one patch above the task-listed targets —
+  recorded honestly).
+- **golang.org/x/image v0.48.0 → v0.49.0; golang.org/x/sys v0.50.0 → v0.51.0**
+  (direct).
+- **Indirect**: `coder/websocket v1.8.14 → v1.8.16`, `go-webgpu/goffi
+  v0.6.8 → v0.6.10`, `go-webgpu/webgpu v0.5.5 → v0.6.2`,
+  `tphakala/simd v1.16.0 → v1.19.0`, `x/term v0.47.0 → v0.49.0`,
+  `x/text v0.44.0 → v0.45.0`, `x/exp/shiny → v0.0.0-20261216152054`
+  (pulled `x/mobile → v0.0.0-20261202152028`), verified compatible by the
+  full suite and the android/arm64 cross-compile.
+- Unchanged stable pins per the run contract: wails/v3 v3.1.0, oto/v3
+  v3.5.1, go-audio packages, oggvorbis v1.0.6, go-mp3 v1.5.0, go-flac
+  v1.5.0, ulikunitz/xz v0.5.18, gonum v0.17.0, purego v0.11.3,
+  testify v1.12.1. `go mod tidy -diff` clean; `go mod verify` all modules
+  verified.
+
 ## Run 45532045379 upgrades (2026-11-25)
 
 - **msys2/setup-msys2 v2.33.0 → v2.34.0** (`.github/workflows/build.yml`,

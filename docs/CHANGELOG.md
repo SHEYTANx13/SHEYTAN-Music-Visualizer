@@ -1,5 +1,74 @@
 # Changelog
 
+## Run 48156893106 — rotated FFmpeg pin (BtbN autobuild-2026-12-10-15-30), dependency upgrades to latest stable (wgpu v0.35.12 ADR-083 migration), pure-Go CI tooling migration (8 Python tools removed, 8 Go tools added), fullscreen F11/Esc wiring, 2026 architecture gate (2026-12-17)
+
+- **CI recovery — run 48156893106 failed BOTH desktop lanes** (build-linux on ubuntu-26.04 and
+  build-windows) at the `media-tools-pinned-install` and `verify-extracted-path-with-spaces`
+  gates: the pinned BtbN autobuild release `autobuild-2026-11-22-12-36` had been ROTATED AWAY
+  upstream (dated autobuild releases are removed after a rolling window) and every pinned
+  download 404'd. Fix: the pin was rotated to the newest existing release
+  `autobuild-2026-12-10-15-30` (FFmpeg `n9.1-34-g0cad0744d7`) at all four synchronized sites
+  (`scripts/ci/ensure-pinned-media-tools.sh`, `scripts/ci/MediaTools-Pinned.ps1`,
+  `internal/mediatools/manifest.json`, `packaging/FFMPEG-TOOLS-PROVENANCE.md`), with the
+  resolver contract fixture `scripts/ci/tests/Test-MediaToolsPinnedResolver.ps1` updated to the
+  same identity. Verified locally on 2026-12-17: both pinned archives were downloaded and
+  SHA-256-verified (linux `5f0ee55e…ff238`, windows `6cf03dd7…07102`), the Linux archive was
+  extracted and the binary run (`ffmpeg version n9.1-34-g0cad0744d7-20261210`, GPL buildconf,
+  `--enable-gpl --enable-version3`, no `--enable-nonfree`, libx264/libopenh264 present).
+- **Dependency upgrades (go 1.27.5)**: toolchain `go1.27.4 → go1.27.5` (all setup-go lanes use
+  `go-version-file: go.mod`, so one bump aligns every lane). Direct: `gogpu/wgpu v0.34.15 →
+  v0.35.12`; `x/image v0.48.0 → v0.49.0`; `x/sys v0.50.0 → v0.51.0`. Indirect:
+  `coder/websocket v1.8.16`, `go-webgpu/goffi v0.6.10`, `go-webgpu/webgpu v0.6.2`,
+  `tphakala/simd v1.19.0`, `x/term v0.49.0`, `x/text v0.45.0`, `x/exp/shiny 2026-12-16` (which
+  pulled `x/mobile 2026-12-02`). MVS notes recorded honestly: wgpu v0.35.12 requires
+  `gputypes v0.9.3` (one patch above the v0.9.2 target), `gpucontext v0.32.3` and `naga v0.22.9`
+  (one patch above the listed v0.32.1/v0.22.8 targets) — the direct wgpu target wins, the
+  indirect values are the latest stable the graph admits.
+- **wgpu v0.35.x ADR-083 migration** (`internal/render`): the `hal/allbackends` blank import is
+  gone (v0.35 registers platform hardware backends plus the Pure-Go software backend by
+  default); the software preference now selects the software backend EXPLICITLY through the
+  `BackendsSoftware` instance mask (ForceFallbackAdapter alone no longer selects software);
+  the Auto preference uses `BackendsAll` (hardware incl. GL, software deliberately excluded —
+  a headless host yields no adapter instead of a mislabeled CPU path); tests import `wgputest`
+  (registers the software backend in the test binary only) and the mask contract is locked by
+  `TestExplicitBackendMaskContract` (Auto never software, Auto keeps GL, software only via
+  explicit mask). Honest labeling preserved: software adapters carry BackendAPI "software" and
+  DeviceClass "software".
+- **Pure-Go CI tooling migration (Phase 3)**: eight Python tools removed and replaced by pure
+  Go CLI packages with unit tests under `scripts/ci/<name>/` — observe_commit, validate-apk,
+  validate-candidates, write-manifest, write-package-status, read_package_status (new: replaces
+  the inline python3 JSON readers), jsonfield (new: replaces inline python3 field readers) —
+  plus the retired dead tools `record-gate-result.py` and `gen_audit_ledger.py` (zero call
+  sites). `sanitize_bytes.py` (the capture bootstrap fallback) was retired in favor of the
+  canonical Go sanitizer (`cmd/cisanitize`) built on demand; the PowerShell chain
+  (`Write-SanitizedChunk.ps1`/`Invoke-CapturedProcess.ps1`) follows the same Go-only chain.
+  All workflow/build-script call sites were rewired to PREBUILT host binaries under
+  `bin/ci-tools/` because `go run` swallows child exit codes (fail-closed rc contracts need
+  exact passthrough); the publish-products job gained its own setup-go + prebuild step.
+  Differential parity was proven for observe_commit and write-package-status (byte-identical
+  and structurally identical output vs the former Python tools). The local fixture suites were
+  updated to the new wiring and pass: test-package-status 20/20, test-ci-plumbing 22/22,
+  test-sanitizer-portable 21/21, test-publish-beta-policy PASS, docs-consistency 5/5.
+  Deferred honestly to the next run: `scripts/assets/gen_icon.py` (offline icon regeneration),
+  `scripts/ci/tests/expression_syntax_check.py` and `scripts/ci/tests/audit-gate-bodies.py`
+  (local fixture helpers; the hosted workflows invoke none of them).
+- **Fullscreen wiring (roadmap item)**: `internal/fullscreen` is now attached to the Wails
+  shell (`internal/transport/wails/fullscreen_wiring.go`): persisted intent restored at
+  startup, F11 toggles through the controller, Escape exits observed fullscreen only, store at
+  `config/window-state.json`. Covered by 4 fixtures (adapter mapping, key bindings,
+  startup restore, nil safety) under both build profiles.
+- **2026 architecture gate**: `internal/archtest/arch_boundaries_test.go` enforces the pure-Go
+  tooling contract, the core→shell DAG direction (core packages never import the Wails
+  transport or wails/v3), a 600-line file-size ratchet over .go/.js/.css/.html with a shrinking
+  allowlist, and allowlist shrink-only semantics. Root `AGENTS.md` added (≤80 lines, fast
+  commands + hard rules + canonical doc links).
+- **Verification**: full suite 54 packages ok / 0 FAIL on the sandbox-canonical lane
+  (`CGO_ENABLED=0 go test -tags "goffi_static,purego,sheytan_nogpu" -count=1 ./...`), race
+  green on the touched packages (transport/wails, mediatools, archtest, all scripts/ci tools),
+  gofmt clean tree, vet clean, Wails shell builds under `purego,sheytan_nogpu` (host +
+  windows/amd64 + linux/arm64 + darwin/amd64 + darwin/arm64 cross-compiles). Hosted rerun NOT
+  RUN (no push authorized).
+
 ## Run 47677074549 — publish gate made beta-optional with self-reporting evidence, dependency upgrades (gputypes v0.9.2, xz v0.5.18, CodeQL v4.39.5), per-generation variation seed, asset catalogue expansion (2026-12-08)
 
 - **CI recovery — run 47677074549 (BETA #34) went RED with EVERY required gate green**:
