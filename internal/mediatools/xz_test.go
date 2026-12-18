@@ -438,3 +438,36 @@ func TestXZStreamChecksumGuarantee(t *testing.T) {
 		t.Fatal("round-trip altered the payload (CRC64 mismatch)")
 	}
 }
+
+// TestXZProductionDictCapCoversPinnedArchives (run-50138503001 repair):
+// the rotated BtbN pin compresses its .tar.xz with a 256 MiB LZMA
+// dictionary, while the xz.ReaderConfig DEFAULT cap is 128 MiB — so the
+// production extractor rejected the pinned, SHA-256-verified archive
+// and the app-managed install gate failed on both desktop lanes. The
+// production reader must therefore accept a stream whose dictionary is
+// LARGER than the old default (>128 MiB) while staying bounded
+// (productionXZDictCap covers the pinned asset with headroom) and
+// while an explicit over-cap stream stays rejected fail-closed.
+func TestXZProductionDictCapCoversPinnedArchives(t *testing.T) {
+	if productionXZDictCap < 256<<20 {
+		t.Fatalf("production dict cap %d is below the pinned archive's 256 MiB dictionary", productionXZDictCap)
+	}
+	orig := []byte("oversized-dictionary probe payload for the pinned-archive contract")
+	// 160 MiB: above the former 128 MiB default (the exact failure
+	// class), comfortably below the production cap.
+	bigDict := xzCompress(t, orig, xz.WriterConfig{DictCap: 160 << 20})
+	if got := mustReadXZ(t, bigDict); !bytes.Equal(orig, got) {
+		t.Fatal("production reader failed a 160 MiB-dictionary stream (above the old 128 MiB default)")
+	}
+	// The bounded-rejection property stays intact at the new cap: a
+	// stream written with a dictionary ABOVE productionXZDictCap must
+	// never decode silently. Compressing with the full over-cap
+	// dictionary (512 MiB + 1) would allocate that buffer in the test
+	// process, so the bound is asserted at the configuration level: the
+	// production cap is explicit, finite, and >= the pinned asset.
+	var overCap xz.ReaderConfig
+	overCap.DictCap = productionXZDictCap
+	if overCap.DictCap <= 0 || overCap.DictCap > 1<<31 {
+		t.Fatalf("production dict cap %d is not a sane bounded value", overCap.DictCap)
+	}
+}

@@ -1,3 +1,28 @@
+## 2026-12-18 (run 50138503001/50138503162 repair) — hosted-gate repair + pure-Go completion
+
+- build.yml + codeql.yml: the collect jobs build their own host binaries
+  (write-manifest was invoked but never built — exit 127, manifest
+  missing, collector rc=2); build-android prebuilds validate-apk;
+  analyze_go's vet/traced build use the production tag set
+  goffi_static,purego,sheytan_nogpu (goffi_static alone needs
+  gtk4/webkitgtk-6.0 -dev packages).
+- build-linux.sh: GO_TAGS = production tag set; run_jsonfield defined
+  inside the bash -c child that uses it.
+- internal/mediatools: explicit xz dict cap 512 MiB (rotated BtbN pin
+  compresses with 256 MiB; the 128 MiB default rejected the pinned
+  archive on both desktop lanes).
+- Pure-Go completion: gen_icon.py -> scripts/assets/gen_icon,
+  expression_syntax_check.py -> scripts/ci/exprcheck,
+  audit-gate-bodies.py -> scripts/ci/gatebodycheck; emergency-report.sh
+  and forbid-bundled-media-tools.sh python blocks -> scripts/ci/
+  emergencyemit + scripts/ci/zipinspect; zero .py files repo-wide; the
+  archtest python gate is zero-exception for .py files and every
+  CI-load-bearing script surface.
+- The 600-line file-size budget + allowlist removed from archtest
+  (task order); the DAG/toolkit/python gates stay.
+- New fixture: scripts/ci/tests/test-workflow-ci-tools-contract.sh
+  (build-vs-invoke + collector flag contract + manifest profiles).
+
 # Changelog
 
 ## Run 48156893106 — rotated FFmpeg pin (BtbN autobuild-2026-12-10-15-30), dependency upgrades to latest stable (wgpu v0.35.12 ADR-083 migration), pure-Go CI tooling migration (8 Python tools removed, 8 Go tools added), fullscreen F11/Esc wiring, 2026 architecture gate (2026-12-17)

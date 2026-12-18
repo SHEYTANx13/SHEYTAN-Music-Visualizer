@@ -504,8 +504,8 @@ jobs:
             "blocked_utc=$now"
           )
           # Run 44462492262 repair: route the evidence through the
-          # canonical sanitizer chain (CI_SANITIZER_EXE -> python bootstrap
-          # fallback -> loud raw passthrough) and write LF-only. The former
+          # canonical sanitizer chain (CI_SANITIZER_EXE -> go run
+          # ./cmd/cisanitize -> loud raw passthrough) and write LF-only. The former
           # Add-Content write terminated every line with CRLF on Windows —
           # exactly the stray control-byte class the byte gate counts.
           # The helper never masks: an unavailable sanitizer passes raw
@@ -915,8 +915,8 @@ jobs:
           set -Eeuo pipefail
           bash scripts/ci/bootstrap-logs.sh >/dev/null 2>&1 || mkdir -p ci-logs
           # Run 44462492262 repair: route the evidence through the
-          # canonical sanitizer chain (CI_SANITIZER_BIN -> python bootstrap
-          # fallback -> loud raw passthrough) via scripts/ci/capture.sh.
+          # canonical sanitizer chain (CI_SANITIZER_BIN -> go run
+          # ./cmd/cisanitize -> loud raw passthrough) via scripts/ci/capture.sh.
           # This step also runs when the sanitizer build itself failed, so
           # the graceful capture.sh fallback keeps the evidence flowing —
           # never masked, the strict validator still decides.
@@ -994,8 +994,8 @@ jobs:
       # rejected BSD sed ("RE error: invalid character range"), which
       # emptied every JOB/STEP/COMMAND record and failed the whole macOS
       # capture with exit codes 1/141; capture.sh no longer contains any
-      # sed, and this binary (or the python bootstrap fallback) owns the
-      # contract.
+      # sed, and this binary (or the go run ./cmd/cisanitize bootstrap
+      # fallback) owns the contract.
       - name: Build sanitizer tool
         if: ${{ !cancelled() }}
         run: |
@@ -1015,8 +1015,8 @@ jobs:
 
       # Run 44462492262 repair regression: prove the whole capture-time
       # sanitizer pipeline is BSD-safe on THIS runner (go build, byte-
-      # identical python fallback, live ci_capture contract, no sed in
-      # scripts/ci/capture.sh).
+      # identical go run ./cmd/cisanitize fallback, live ci_capture
+      # contract, no sed in scripts/ci/capture.sh).
       - name: Sanitizer portability (BSD-safe)
         if: ${{ always() && !cancelled() }}
         run: |
@@ -1513,6 +1513,20 @@ jobs:
             exit 1
           fi
 
+      # Run-50138503001 repair: the APK validation step below invokes
+      # bin/ci-tools/validate-apk, but this lane never built it (the
+      # previous migration added prebuilds to the linux lane and
+      # publish-products only). The step died with exit 127 and the
+      # required APK product gate failed on that run. The env -u guards
+      # are defensive: the validator must ALWAYS be a host binary even
+      # if a future step exports cross-compile variables at job scope.
+      - name: Build pure-Go CI tools (host binaries)
+        run: |
+          set -Eeuo pipefail
+          mkdir -p bin/ci-tools
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/validate-apk ./scripts/ci/validate-apk
+          test -x bin/ci-tools/validate-apk
+
       - name: Android APK package validation (structure, identity, ABI, signature)
         if: always()
         run: |
@@ -1660,6 +1674,25 @@ jobs:
         with:
           name: android-logs-part-attempt${{ github.run_attempt }}
           path: ci-parts/android-logs-part-attempt${{ github.run_attempt }}
+
+      # Run-50138503001 repair: the manifest step below invokes
+      # bin/ci-tools/write-manifest, and THIS job is the only place that
+      # binary can come from (the platform lanes build their own copies).
+      # The first run of the Go-writer migration failed here with exit 127
+      # (binary never built in collect-logs), the manifest step never
+      # created ci-parts/manifest.json, and the collector correctly exited
+      # rc=2 (HARD_ERROR manifest-missing) — the exact
+      # manifest-missing-step-did-not-create-it + collector_rc=2 signature.
+      # Host binaries only: collect-logs never cross-compiles, and the
+      # env -u guards keep the build host-targeted even if a future step
+      # exports cross-compile variables at job scope.
+      - name: Build pure-Go CI tools (host binaries)
+        run: |
+          set -Eeuo pipefail
+          mkdir -p bin/ci-tools
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/emergencyemit ./scripts/ci/emergencyemit
+          test -x bin/ci-tools/write-manifest
 
       - name: Write run manifest
         if: always()

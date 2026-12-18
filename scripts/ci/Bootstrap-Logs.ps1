@@ -22,7 +22,8 @@
 #     UTF8Encoding($false) works identically on Windows PowerShell 5.1 and
 #     pwsh 7 (and replaces the pwsh-only -Encoding utf8NoBOM parameter).
 #   - After writing, the file is routed through the canonical sanitizer
-#     chain (CI_SANITIZER_EXE, then the python3 bootstrap fallback, then a
+#     chain (CI_SANITIZER_EXE, then the go run ./cmd/cisanitize
+#     bootstrap fallback, then a
 #     loud raw passthrough — scripts/ci/Write-SanitizedChunk.ps1). The
 #     sanitizer is a fixed-point no-op on this already-contract-compliant
 #     content; routing it proves the plumbing and keeps every ci-logs/

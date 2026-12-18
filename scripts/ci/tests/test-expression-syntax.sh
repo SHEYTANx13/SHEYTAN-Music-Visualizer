@@ -40,11 +40,27 @@ set -Eeuo pipefail
 fail=0
 # Three levels up from scripts/ci/tests = repository root.
 workflows_dir="$(cd "$(dirname "$0")/../../../.github/workflows" && pwd)"
+REPO_ROOT="$(cd "$workflows_dir/../.." && pwd)"
 if [ ! -d "$workflows_dir" ]; then
   echo "ERROR: workflows directory not found: $workflows_dir"
   exit 1
 fi
 build_workflow="$workflows_dir/build.yml"
+
+# Run-50138503001 pure-Go migration: the expression syntax checker is the
+# stdlib-only Go tool scripts/ci/exprcheck (the python PyYAML variant is
+# retired). The tool is built once here, like every CI fixture helper.
+EXPRCHECK=""
+if [ -x "$REPO_ROOT/bin/ci-tools/exprcheck" ]; then
+  EXPRCHECK="$REPO_ROOT/bin/ci-tools/exprcheck"
+elif command -v go >/dev/null 2>&1; then
+  mkdir -p "$REPO_ROOT/bin/ci-tools"
+  (cd "$REPO_ROOT" && go build -o bin/ci-tools/exprcheck ./scripts/ci/exprcheck) && EXPRCHECK="$REPO_ROOT/bin/ci-tools/exprcheck"
+fi
+if [ -z "$EXPRCHECK" ]; then
+  echo "ERROR: exprcheck unavailable (no prebuilt binary and no Go toolchain)"
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # 4. NEGATIVE CONTROLS FIRST (rot guard): the detector must flag the
@@ -53,7 +69,7 @@ build_workflow="$workflows_dir/build.yml"
 negative_detected=0
 negative_total=4
 while IFS= read -r sample; do
-  if ! printf '%s\n' "$sample" | python3 scripts/ci/tests/expression_syntax_check.py --check-value >/dev/null 2>&1; then
+  if ! printf '%s\n' "$sample" | "$EXPRCHECK" --check-value >/dev/null 2>&1; then
     negative_detected=$((negative_detected + 1))
   else
     echo "ERROR: expression detector did NOT flag the known-broken sample: $sample"
@@ -77,7 +93,7 @@ fi
 # ---------------------------------------------------------------------------
 for wf in "$workflows_dir"/*.yml "$workflows_dir"/*.yaml; do
   [ -e "$wf" ] || continue
-  if out="$(python3 scripts/ci/tests/expression_syntax_check.py --scan "$wf" 2>&1)"; then
+  if out="$("$EXPRCHECK" --scan "$wf" 2>&1)"; then
     echo "expression syntax: OK ($(basename "$wf"))"
   else
     echo "ERROR: expression syntax violations in $wf:"
@@ -94,7 +110,7 @@ if [ ! -e "$build_workflow" ]; then
   echo "ERROR: canonical build workflow missing: $build_workflow"
   fail=1
 else
-  collector_if="$(python3 scripts/ci/tests/expression_syntax_check.py --job-if "$build_workflow" collect-logs 2>/dev/null || echo '')"
+  collector_if="$("$EXPRCHECK" --job-if "$build_workflow" collect-logs 2>/dev/null || echo '')"
   if [ "$collector_if" != "always()" ]; then
     echo "ERROR: build.yml collect-logs job-level if is '$collector_if' - must be exactly 'always()' (run 44449832903 / override section A)"
     fail=1

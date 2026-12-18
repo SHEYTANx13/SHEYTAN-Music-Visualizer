@@ -23,7 +23,7 @@
 #       clean synthetic package and REJECT synthetic archives carrying a
 #       fake tools/ffmpeg/bin/ffmpeg (or ffprobe), a DLL under tools/, a
 #       nested archive, or a file over the per-file budget. Pure bash +
-#       python3 + tar — runs on ANY host, so it executes BEFORE the pwsh
+#       zip + tar — runs on ANY host, so it executes BEFORE the pwsh
 #       availability check (P1-P10 need pwsh; P11 never does).
 #   P12 macOS package-gate regression (RUN 46550921922): the macOS
 #       packaging gate body lives in scripts/build/package-macos-app.sh
@@ -69,47 +69,64 @@ echo "=============================================================="
 # The distributed archive must carry NO media-tool binaries: the reusable
 # helper is called DIRECTLY on synthetic archives in BOTH directions.
 # ----------------------------------------------------------------------------
-if command -v python3 >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
+if command -v zip >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
   P11DIR="$T/p11"
   P11OK=1
   mkdir -p "$P11DIR"
-  python3 - "$P11DIR" <<'P11PY' || P11OK=0
-import sys, zipfile, pathlib
-base = pathlib.Path(sys.argv[1])
-app = "SHEYTAN-Music-Visualizer-windows-x64"
-files = {
-    # RUN 46433482212 one-EXE package contract: the only exe is the
-    # product SHEYTAN-MV.exe.
-    f"{app}/SHEYTAN-MV.exe": "MZ-dummy",
-    f"{app}/license.md": "license",
-    f"{app}/readme.md": "readme",
-    f"{app}/portable.mode": "",
-    f"{app}/data/DATA-FOLDERS.txt": "contract",
-    f"{app}/tools/ffmpeg/FFMPEG-TOOLS-LICENSING.md": "licensing",
-}
-dirs = [f"{app}/", f"{app}/data/", f"{app}/tools/ffmpeg/", f"{app}/tools/ffmpeg/bin/"]
-
-def write_zip(path, extra_files, extra_dirs=()):
-    with zipfile.ZipFile(path, "w") as z:
-        for d in dirs + list(extra_dirs):
-            z.writestr(d, "")
-        for name, data in files.items():
-            z.writestr(name, data)
-        for name, data in extra_files.items():
-            z.writestr(name, data)
-
-# a) clean compact package (empty tools/ffmpeg/bin) — must be ACCEPTED
-write_zip(base / "clean.zip", {})
-# b) fake app-local ffmpeg binary — must be REJECTED
-write_zip(base / "bundled-ffmpeg.zip", {f"{app}/tools/ffmpeg/bin/ffmpeg": "fake-ffmpeg"})
-# c) fake app-local ffprobe binary — must be REJECTED
-write_zip(base / "bundled-ffprobe.zip", {f"{app}/tools/ffmpeg/bin/ffprobe.exe": "fake-ffprobe"})
-# d) DLL under tools/ — must be REJECTED
-write_zip(base / "dll-under-tools.zip", {f"{app}/tools/ffmpeg/bin/avcodec-64.dll": "MZ-dll"})
-# e) nested archive inside the package — must be REJECTED
-write_zip(base / "nested-archive.zip", {f"{app}/tools/ffmpeg/bin/ffmpeg.zip": "PK-dummy"})
-print("P11 synthetic archives written:", sorted(p.name for p in base.iterdir()))
-P11PY
+  # Run-50138503001 pure-Go migration: the synthetic packages are built
+  # with the zip CLI (the retired python zipfile builder wrote the same
+  # entries). Each archive: directory entries, the one-EXE package files
+  # (SHEYTAN-MV.exe is the only exe) and the per-case payload.
+  app="SHEYTAN-Music-Visualizer-windows-x64"
+  write_case_zip() { # write_case_zip <out.zip> <extra-name> <extra-content>
+    local stage="$T/p11-stage"
+    rm -rf "$stage"; mkdir -p "$stage/$app/data" "$stage/$app/tools/ffmpeg/bin"
+    printf 'MZ-dummy' > "$stage/$app/SHEYTAN-MV.exe"
+    printf 'license' > "$stage/$app/license.md"
+    printf 'readme' > "$stage/$app/readme.md"
+    : > "$stage/$app/portable.mode"
+    printf 'contract' > "$stage/$app/data/DATA-FOLDERS.txt"
+    printf 'licensing' > "$stage/$app/tools/ffmpeg/FFMPEG-TOOLS-LICENSING.md"
+    if [ -n "${1:-}" ]; then
+      case "$1" in
+        *ffmpeg)   printf '%s' "$2" > "$stage/$1" ;;
+        *)         mkdir -p "$stage/$(dirname "$1")"; printf '%s' "$2" > "$stage/$1" ;;
+      esac
+    fi
+    (cd "$stage" && zip -q -r "$1_x" "$app") >/dev/null 2>&1
+    mv "$stage/$1_x" "$2" 2>/dev/null || mv "$stage/${1}_x" "$2"
+  }
+  # a) clean compact package (empty tools/ffmpeg/bin) — must be ACCEPTED
+  ( cd "$T" && rm -rf p11-stage && mkdir -p "p11-stage/$app/data" "p11-stage/$app/tools/ffmpeg/bin" \
+      && printf 'MZ-dummy' > "p11-stage/$app/SHEYTAN-MV.exe" \
+      && printf 'license' > "p11-stage/$app/license.md" \
+      && printf 'readme' > "p11-stage/$app/readme.md" \
+      && : > "p11-stage/$app/portable.mode" \
+      && printf 'contract' > "p11-stage/$app/data/DATA-FOLDERS.txt" \
+      && printf 'licensing' > "p11-stage/$app/tools/ffmpeg/FFMPEG-TOOLS-LICENSING.md" \
+      && (cd "p11-stage" && zip -q -r "$P11DIR/clean.zip" "$app") ) || P11OK=0
+  # b) fake app-local ffmpeg binary — must be REJECTED
+  ( cd "$T" && rm -rf p11-stage && mkdir -p "p11-stage/$app/tools/ffmpeg/bin" \
+      && printf 'MZ-dummy' > "p11-stage/$app/SHEYTAN-MV.exe" \
+      && printf 'fake-ffmpeg' > "p11-stage/$app/tools/ffmpeg/bin/ffmpeg" \
+      && (cd "p11-stage" && zip -q -r "$P11DIR/bundled-ffmpeg.zip" "$app") ) || P11OK=0
+  # c) fake app-local ffprobe binary — must be REJECTED
+  ( cd "$T" && rm -rf p11-stage && mkdir -p "p11-stage/$app/tools/ffmpeg/bin" \
+      && printf 'MZ-dummy' > "p11-stage/$app/SHEYTAN-MV.exe" \
+      && printf 'fake-ffprobe' > "p11-stage/$app/tools/ffmpeg/bin/ffprobe.exe" \
+      && (cd "p11-stage" && zip -q -r "$P11DIR/bundled-ffprobe.zip" "$app") ) || P11OK=0
+  # d) DLL under tools/ — must be REJECTED
+  ( cd "$T" && rm -rf p11-stage && mkdir -p "p11-stage/$app/tools/ffmpeg/bin" \
+      && printf 'MZ-dummy' > "p11-stage/$app/SHEYTAN-MV.exe" \
+      && printf 'MZ-dll' > "p11-stage/$app/tools/ffmpeg/bin/avcodec-64.dll" \
+      && (cd "p11-stage" && zip -q -r "$P11DIR/dll-under-tools.zip" "$app") ) || P11OK=0
+  # e) nested archive inside the package — must be REJECTED
+  ( cd "$T" && rm -rf p11-stage && mkdir -p "p11-stage/$app/tools/ffmpeg/bin" \
+      && printf 'MZ-dummy' > "p11-stage/$app/SHEYTAN-MV.exe" \
+      && printf 'PK-dummy' > "p11-stage/$app/tools/ffmpeg/bin/ffmpeg.zip" \
+      && (cd "p11-stage" && zip -q -r "$P11DIR/nested-archive.zip" "$app") ) || P11OK=0
+  rm -rf "$T/p11-stage"
+  echo "P11 synthetic archives written: $(ls "$P11DIR" 2>/dev/null | tr '\n' ' ')"
   if [ "$P11OK" -eq 1 ]; then
     HELPER="$REPO_ROOT/scripts/ci/forbid-bundled-media-tools.sh"
     # a) clean compact ZIP accepted
@@ -542,15 +559,12 @@ fi
 
 # Negative control 1: inject a $LASTEXITCODE read into the
 # verify-build-metadata block — the checker MUST reject the mutant.
-python3 - "$BW" "$P6T/mutant-lastexitcode.ps1" <<'PYEOF'
-import sys
-src = open(sys.argv[1], "r", encoding="utf-8").read()
-marker = 'Step "verify-build-metadata"'
-i = src.index(marker)
-j = src.index("\n", i) + 1
-mutated = src[:j] + '        $mutantProbe = $LASTEXITCODE\n' + src[j:]
-open(sys.argv[2], "w", encoding="utf-8").write(mutated)
-PYEOF
+awk 'BEGIN{done=0}
+  { print
+    if (!done && index($0, "Step \"verify-build-metadata\"") > 0) {
+      print "        $mutantProbe = $LASTEXITCODE"; done=1
+    }
+  }' "$BW" > "$P6T/mutant-lastexitcode.ps1"
 if p6_run_checks "$P6T/mutant-lastexitcode.ps1" neg1 >/dev/null 2>&1; then
   echo "  negative control 1 NOT detected: injected LASTEXITCODE read passed the checker"
   P6OK=0
@@ -560,15 +574,18 @@ fi
 
 # Negative control 2: remove the robust runner from the
 # verify-extracted-package block — the checker MUST reject the mutant.
-python3 - "$BW" "$P6T/mutant-norunner.ps1" <<'PYEOF'
-import sys, re
-src = open(sys.argv[1], "r", encoding="utf-8").read()
-start = src.index('Step "verify-extracted-package"')
-end = src.index('Fail-Gate "verify-extracted-package"') + len('Fail-Gate "verify-extracted-package"')
-block = src[start:end]
-block = block.replace('Invoke-CapturedProcess', 'Start-ProcessNoWait')
-open(sys.argv[2], "w", encoding="utf-8").write(src[:start] + block + src[end:])
-PYEOF
+awk 'BEGIN{s=-1;e=-1}
+  {
+    if (s < 0 && index($0, "Step \"verify-extracted-package\"") > 0) s = NR
+    if (index($0, "Fail-Gate \"verify-extracted-package\"") > 0 && e < 0) { e = NR; tail=$0; sub(/.*Fail-Gate \"verify-extracted-package\".*/, "", tail) }
+  }
+  { lines[NR] = $0 }
+  END {
+    for (i = 1; i <= NR; i++) {
+      if (i >= s && i <= e) { gsub(/Invoke-CapturedProcess/, "Start-ProcessNoWait", lines[i]) }
+      if (i == e) printf "%s\n", tail; else if (i != e || 0) printf "%s\n", lines[i]
+    }
+  }' "$BW" > "$P6T/mutant-norunner.ps1"
 if p6_run_checks "$P6T/mutant-norunner.ps1" neg2 >/dev/null 2>&1; then
   echo "  negative control 2 NOT detected: removed robust runner passed the checker"
   P6OK=0
@@ -662,17 +679,27 @@ fi
 # Capture-Step serializes each gate into a CHILD pwsh process; a body
 # referencing a parent-only variable dies under Set-StrictMode with a
 # message that carries no "error" substring, so the filtered diagnostic
-# log never showed the origin. python3 audit: portable, runs on any host.
+# log never showed the origin. gatebodycheck audit: portable, runs on any host.
 # ----------------------------------------------------------------------------
-if command -v python3 >/dev/null 2>&1; then
-  if python3 "$REPO_ROOT/scripts/ci/tests/audit-gate-bodies.py" > "$T/p13.out" 2>&1; then
+# Run-50138503001 pure-Go migration: the child-safety audit is the
+# stdlib-only Go tool scripts/ci/gatebodycheck (the python auditor is
+# retired). Built once here like every CI fixture helper.
+GATEBODY=""
+if [ -x "$REPO_ROOT/bin/ci-tools/gatebodycheck" ]; then
+  GATEBODY="$REPO_ROOT/bin/ci-tools/gatebodycheck"
+elif command -v go >/dev/null 2>&1; then
+  mkdir -p "$REPO_ROOT/bin/ci-tools"
+  (cd "$REPO_ROOT" && go build -o bin/ci-tools/gatebodycheck ./scripts/ci/gatebodycheck) && GATEBODY="$REPO_ROOT/bin/ci-tools/gatebodycheck"
+fi
+if [ -n "$GATEBODY" ]; then
+  if "$GATEBODY" scripts/build/build-windows.ps1 > "$T/p13.out" 2>&1; then
     report PASS "P13" "build-windows gate bodies are child-safe (no parent-only variable references)"
   else
     sed 's/^/  /' "$T/p13.out"
     report FAIL "P13" "build-windows gate body audit found parent-only variable references"
   fi
 else
-  report "NOT RUN" "P13" "python3 not available"
+  report "NOT RUN" "P13" "gatebodycheck unavailable (no prebuilt binary and no Go toolchain)"
 fi
 
 # P12: media-tools pinned resolver contract matrix (run-43767556517 §2.2).

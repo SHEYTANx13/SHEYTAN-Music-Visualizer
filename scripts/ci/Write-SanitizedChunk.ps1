@@ -5,9 +5,9 @@
 #   1. $env:CI_SANITIZER_EXE (the built cmd/cisanitize binary) when set
 #      and present — the canonical path.
 #   2. go run ./cmd/cisanitize — the canonical Go sanitizer compiled
-#      on demand (run-48156893106 migration removed the python fallback), used only when the Go toolchain is not yet available in
-#      a bootstrap context. python3 is attempted first, then python:
-#      Windows runners do not always expose a python3 launcher name.
+#      on demand (run-48156893106 migration removed the python fallback;
+#      the compiled-on-demand path is used only when the Go toolchain
+#      is not yet available in a bootstrap context).
 #   3. Otherwise: a loud marker line on the error stream and the input
 #      is returned UNCHANGED (raw, LF-normalized). The strict byte-level
 #      validator will fail that log; this helper never silently pretends
@@ -136,7 +136,7 @@ function Write-SanitizedChunk {
     if ($env:CI_SANITIZER_EXE -and (Test-Path -LiteralPath $env:CI_SANITIZER_EXE -PathType Leaf)) {
         $out = Invoke-SanitizerProcess -FilePath $env:CI_SANITIZER_EXE -InputText $Text
         if ($null -ne $out) { return (ConvertTo-LfText $out) }
-        [Console]::Error.WriteLine('[ci_capture] CI_SANITIZER_EXE failed — falling back to the python bootstrap sanitizer')
+        [Console]::Error.WriteLine('[ci_capture] CI_SANITIZER_EXE failed — falling back to go run ./cmd/cisanitize')
     }
 
     # 2. Canonical Go sanitizer compiled on demand (run-48156893106

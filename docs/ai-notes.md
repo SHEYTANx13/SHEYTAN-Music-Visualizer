@@ -1,3 +1,36 @@
+## 2026-12-18 (run 50138503001/50138503162 repair) — session record (run 50138503001/50138503162 repair)
+
+Root causes found and fixed (all reproduced locally on go1.27.5
+linux/amd64, no GTK dev packages, no pwsh): (1) the Go-writer migration
+run's collect jobs invoked bin/ci-tools/write-manifest without building
+it — exit 127, manifest-missing-step-did-not-create-it, collector rc=2
+(hard error manifest-missing), exactly the attached fallback signatures;
+(2) analyze_go's goffi_static-only tag set selects wails v3.1.0's
+`linux && cgo && !purego` webview binding (pkg-config gtk4/webkitgtk-6.0
+at BUILD time — reproduced with `go vet -tags goffi_static` rc=1); the
+production purego profile vet runs rc=0; (3) build-android invoked
+bin/ci-tools/validate-apk never built in that lane; (4) the rotated
+BtbN pin (n9.1-34-g0cad0744d7) compresses with a 256 MiB LZMA dictionary
+against xz v0.5.18's 128 MiB default cap —
+`TestMediaToolsInstallFromPinnedArchive` failed on BOTH desktop lanes;
+(5) build-linux.sh's export proofs called run_jsonfield (defined outside
+the bash -c child) — "app-managed ffprobe output could not be parsed"
+while the MP4s themselves were valid; (6) build-macos concluded
+"abandoned" (runner-loss class, recorded verbatim by the fixtures) —
+no deterministic defect found in the lane definition.
+
+Verification: pinned-archive install test PASS end-to-end (downloaded,
+SHA-256 verified, extracted via the raised-cap reader); local
+build-linux.sh rerun green through the previously failing gates;
+archtest 3/3; fixtures re-run green (package-status 20/20,
+package-gates 11/11, sanitizer-portable 21/21, docs-consistency 5/5,
+expression-syntax PASS, artifact-names PASS incl. negative control,
+beta-policy PASS, ci-plumbing 22 PASS + recorded remainder). All
+differential conversions verified against the retired python originals
+before deletion (exprcheck scan/job-if/check-value; gatebodycheck
+"OK: 26 gate bodies"; emergencyemit reproduces the exact attachment
+record formats on both manifest states).
+
 # ai-notes.md — Durable AI Engineering Record
 
 SHEYTAN Music Visualizer · SHEYTAN™ · Licensor: Parsaetak

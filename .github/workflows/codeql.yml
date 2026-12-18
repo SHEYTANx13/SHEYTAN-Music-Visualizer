@@ -88,7 +88,9 @@ jobs:
       - name: Build pure-Go CI tools (host binaries)
         run: |
           mkdir -p bin/ci-tools
-          go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/emergencyemit ./scripts/ci/emergencyemit
+          test -x bin/ci-tools/write-manifest
 
 
       # Keep the install result in a file because this block is piped to tee
@@ -108,16 +110,17 @@ jobs:
             fi
 
             # Dependency-graph reconciliation (run 44648357437, failure
-            # 2.12): the traced build profile is `go vet -tags
-            # goffi_static ./...` plus the manual traced build of the
-            # same production profile. The UI shell is go-gui v0.99.1
-            # (cgo-free Linux desktop: pure-Go X11 + runtime dlopen),
-            # so NO X11/Wayland/GL -dev headers or pkg-config UI
-            # modules are required. Only the C toolchain for the GoGPU
-            # wgpu cgo stack is needed. (The former "Fyne/Gio
-            # prerequisites" demanded libx11-dev et al. and the stale
-            # gio vulkan header include failed go vet before analysis
-            # could start.)
+            # 2.12; run-50138503162 comment refresh): the traced build
+            # profile is `go vet -tags "goffi_static,purego,sheytan_nogpu"
+            # ./...` plus the manual traced build of the same production
+            # profile. The product desktop shell is the Wails v3 web
+            # shell (cmd/app-wails) in its purego profile: the linux
+            # backend DLOPENS GTK4/WebKitGTK at RUNTIME and needs NO
+            # X11/Wayland/GL -dev headers or pkg-config UI modules at
+            # BUILD time. Only the C toolchain for the GoGPU wgpu cgo
+            # stack is needed. (The former "Fyne/Gio prerequisites"
+            # demanded libx11-dev et al. and the stale gio vulkan header
+            # include failed go vet before analysis could start.)
             echo "[section] apt-get install Go/GoGPU prerequisites"
             if ! sudo apt-get install -y --no-install-recommends \
               gcc pkg-config; then
@@ -126,7 +129,7 @@ jobs:
             fi
 
             echo "[section] build-time pkg-config UI modules"
-            echo "required: none (go-gui v0.99.1 cgo-free Linux desktop; the traced build below is the proof)"
+            echo "required: none (Wails v3 purego profile dlopens GTK4/WebKitGTK at runtime; the traced build below is the proof)"
 
             echo "[section] CGO compiler identity"
             if [ "$CGO_ENABLED" != "1" ]; then
@@ -173,9 +176,24 @@ jobs:
           : > "$CI_LOG_FILE"
           # shellcheck source=../ci/capture.sh
           source scripts/ci/capture.sh
+          # Tag contract (run-50138503162 repair): the vet gate and the
+          # traced build use the PRODUCTION shell profile tags
+          # "goffi_static,purego,sheytan_nogpu" — exactly the set the
+          # app-wails product build uses in build.yml and the canonical
+          # AGENTS.md lane. goffi_static ALONE selects wails v3.1.0's
+          # `linux && cgo && !purego` webview binding, which demands
+          # gtk4/webkitgtk-6.0 pkg-config .pc files at BUILD time; those
+          # -dev packages are NOT installed here (only runtime libs
+          # belong to the hosted lanes), so every goffi_static-only
+          # gate of that run failed with
+          # "Package 'gtk4', required by 'virtual:world', not found"
+          # before CodeQL could analyze anything. The purego tag selects
+          # the runtime-dlopen binding the product actually ships, so
+          # the traced build analyzes the production-relevant source
+          # under the same CGO_ENABLED=1 / CC=gcc configuration.
           rc=0
           CI_TOOL_CONTEXT="gate:codeql-pre-trace-vet (CGO_ENABLED=1 CC=gcc; go $(go version 2>/dev/null | awk '{print $3}' || echo '?'))" \
-            ci_capture "$CI_JOB_ID" codeql-go-vet go vet -tags goffi_static ./... || rc=$?
+            ci_capture "$CI_JOB_ID" codeql-go-vet go vet -tags "goffi_static,purego,sheytan_nogpu" ./... || rc=$?
           exit "$rc"
 
       - name: Initialize CodeQL (Go)
@@ -196,8 +214,8 @@ jobs:
           # shellcheck source=../ci/capture.sh
           source scripts/ci/capture.sh
           rc=0
-          CI_TOOL_CONTEXT="gate:codeql-traced-build (INSIDE CodeQL tracing; CGO_ENABLED=1; CC=gcc; -tags goffi_static)" \
-            ci_capture "$CI_JOB_ID" codeql-go-build-traced go build -tags goffi_static ./... || rc=$?
+          CI_TOOL_CONTEXT="gate:codeql-traced-build (INSIDE CodeQL tracing; CGO_ENABLED=1; CC=gcc; -tags goffi_static,purego,sheytan_nogpu)" \
+            ci_capture "$CI_JOB_ID" codeql-go-build-traced go build -tags "goffi_static,purego,sheytan_nogpu" ./... || rc=$?
           exit "$rc"
 
       - name: Perform CodeQL Analysis (Go)
@@ -334,6 +352,22 @@ jobs:
           pattern: codeql-logs-part-*-attempt${{ github.run_attempt }}
           path: ci-parts
           merge-multiple: false
+
+      # Run-50138503162 repair: the manifest step below invokes
+      # bin/ci-tools/write-manifest, but analyze_go's prebuild binary
+      # lives in a DIFFERENT job's workspace. The collect job of the
+      # Go-writer migration run had no build step of its own, so the
+      # manifest step died with exit 127, ci-parts/manifest.json was
+      # never created, and the collector correctly exited rc=2
+      # (HARD_ERROR manifest-missing) — the exact
+      # manifest-missing-step-did-not-create-it + collector_rc=2
+      # signature. This job builds its own host binary.
+      - name: Build pure-Go CI tools (host binaries)
+        run: |
+          mkdir -p bin/ci-tools
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest
+          env -u GOOS -u GOARCH -u CGO_ENABLED go build -o bin/ci-tools/emergencyemit ./scripts/ci/emergencyemit
+          test -x bin/ci-tools/write-manifest
 
       - name: Write run manifest and download diagnostics
         id: manifest

@@ -15,7 +15,8 @@ go test -tags "goffi_static,purego,sheytan_nogpu" -count=1 ./...   # full suite
 go test -race -tags "goffi_static,purego,sheytan_nogpu" ./internal/...  # concurrency
 CGO_ENABLED=0 go build -tags "purego,sheytan_nogpu" -o bin/app-wails ./cmd/app-wails
 go test ./internal/archtest/                 # architecture boundary gate
-go test ./scripts/ci/...                     # pure-Go CI tooling packages
+go test ./scripts/ci/... ./scripts/assets/... # pure-Go CI tooling packages
+bash scripts/ci/tests/test-workflow-ci-tools-contract.sh  # build-vs-invoke contract
 ```
 
 On hosts WITH the GTK4/webkitgtk dev packages, the default CGO profile
@@ -35,8 +36,10 @@ exit codes): use the prebuilt host binaries under `bin/ci-tools/`.
   GPUs; detection ≠ execution ≠ verification.
 - One-EXE Windows contract: the consumer package carries only
   `SHEYTAN-MV.exe`; CI tools stay in `ci-logs/tools`.
-- Pure-Go tooling only: no `.py`, no OS-locked gate scripts. CI tools
-  live in `scripts/ci/<name>/` with `main.go` + `main_test.go`.
+- Pure-Go tooling only: no `.py`, no inline python in any CI surface
+  (workflows, `scripts/ci/*.sh|*.ps1`, `scripts/build/*`, enforced by
+  the archtest zero-exception gate). CI tools live in
+  `scripts/ci/<name>/` with `main.go` + `main_test.go`.
 - Never weaken tests, never game checks, never fabricate PASS.
 - No remote mutations (push/PR/tag/release) without explicit task
   authorization.

@@ -12,6 +12,25 @@ and/or CI prove it.
 
 ---
 
+## Session record — run 50138503001/50138503162 repair (2026-12-18): hosted gates root-caused, pure-Go migration COMPLETE
+
+All hosted blockers of runs 50138503001 (build.yml) and 50138503162
+(codeql.yml) were root-caused and fixed: missing same-job ci-tools
+build steps (write-manifest, validate-apk), the goffi_static-only tag
+set in analyze_go, the 256 MiB xz dictionary of the rotated FFmpeg pin
+against the 128 MiB reader cap, the run_jsonfield scope defect in
+build-linux.sh, and stale go-gui/python prose. Pure-Go migration item
+(NEXT-2) is COMPLETE: the three deferred helpers are now Go tools
+(scripts/assets/gen_icon, scripts/ci/exprcheck, scripts/ci/gatebodycheck)
+with tests; the emergency fallback and the zip packaging gate are pure
+Go (scripts/ci/emergencyemit, scripts/ci/zipinspect); zero .py files
+remain; the archtest python gate is zero-exception for .py files and
+every CI-load-bearing surface. The 600-line file-size budget + allowlist
+was removed by explicit task order; the toolkit and DAG gates stay.
+Remaining known items: the Mesh workspace feature and interactive
+Diagnostics verification (NEXT-4, unchanged scope) and the
+test-ci-plumbing.sh heredoc remainder (NEXT-002 of the repair note).
+
 ## Session record — run 48156893106 (2026-12-17): fullscreen DELIVERED (was an open roadmap item)
 
 The fullscreen/window-state item moved from open to DELIVERED: internal/fullscreen is wired

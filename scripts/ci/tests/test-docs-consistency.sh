@@ -68,37 +68,50 @@ obsolete=(
   'ffmpeg_tools_staged'
 )
 found_obsolete=0
-python3 - "${obsolete[@]}" <<'PYOBS'
-import os, sys
-patterns = sys.argv[1:]
-skip_keys = ("retired", "superseded", "replaced the run", "are gone", "previous", "then-pinned")
-bad = 0
-for root, dirs, files in os.walk("."):
-    if "./.git" in root:
-        continue
-    for fn in files:
-        if not fn.endswith(".md"):
-            continue
-        path = os.path.join(root, fn)
-        in_hist = False
-        for lineno, line in enumerate(open(path, encoding="utf-8", errors="replace"), 1):
-            if "BEGIN HISTORICAL RECORD" in line:
-                in_hist = True
-                continue
-            if "END HISTORICAL RECORD" in line:
-                in_hist = False
-                continue
-            if in_hist:
-                continue
-            if any(k in line.lower() for k in skip_keys):
-                continue
-            for pat in patterns:
-                if pat in line:
-                    print(f"BAD {path}:{lineno}: {pat}")
-                    bad += 1
-sys.exit(0 if bad == 0 else 1)
-PYOBS
-if [ $? -ne 0 ]; then
+# Run-50138503001 pure-Go migration: the obsolete-token scan is pure
+# awk (same semantics as the retired python walker): tracked .md files,
+# HISTORICAL RECORD blocks excluded, per-line skip keys honored, every
+# pattern matched as a plain substring.
+scan_md() {
+  local pat_blob="$1"
+  shift
+  awk -v pats="$pat_blob" '
+    BEGIN {
+      bad = 0; n = 0
+      m = split(pats, RAW, "\n")
+      for (r = 1; r <= m; r++) if (RAW[r] != "") { n++; P[n] = RAW[r] }
+    }
+    FNR == 1 { in_hist = 0 }
+    /BEGIN HISTORICAL RECORD/ { in_hist = 1; next }
+    /END HISTORICAL RECORD/ { in_hist = 0; next }
+    in_hist { next }
+    {
+      low = tolower($0)
+      skip = 0
+      split("retired|superseded|replaced the run|are gone|previous|then-pinned", K, "|")
+      for (k in K) if (index(low, K[k]) != 0) { skip = 1; break }
+      if (skip) next
+      for (i = 1; i <= n; i++) {
+        if (index($0, P[i]) != 0) {
+          printf "BAD %s:%d: %s\n", FILENAME, FNR, P[i]
+          bad++
+        }
+      }
+    }
+    END { exit (bad == 0 ? 0 : 1) }
+  ' "$@"
+}
+md_files=$(find . -path ./.git -prune -o -type f -name "*.md" -print 2>/dev/null)
+pat_blob=""
+for pat in "${obsolete[@]}"; do pat_blob="$pat_blob$pat\n"; done
+scan_out=""
+if [ -n "$md_files" ]; then
+  scan_out="$(scan_md "$pat_blob" $md_files 2>&1)" || found_obsolete=1
+fi
+if [ "$found_obsolete" -ne 0 ]; then
+  printf '%s\n' "$scan_out" | head -20
+fi
+if [ "$found_obsolete" -ne 0 ]; then
   bad "obsolete names/versions present in current doc text (see BAD lines above)"
 else
   ok "no obsolete artifact names or tool versions in current doc text"

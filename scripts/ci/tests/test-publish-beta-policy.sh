@@ -44,61 +44,63 @@ note() { echo "  [$1] $2"; }
 
 # Build one valid candidate set (real zips/tar with content markers, >1MiB
 # floor where the validator demands it).
+# Run-50138503001 pure-Go migration: the candidate builders use the zip
+# and tar CLIs (the retired python zipfile/tarfile builders wrote the
+# same structures). Content markers ride inside the STORED pad entry.
 make_candidates() {
-  local dir="$1"
+  local dir="$1" stage
   mkdir -p "$dir/candidates"
-  python3 - "$dir" <<'PYEOF'
-import os, sys, zipfile, tarfile
-d = sys.argv[1]
-c = os.path.join(d, "candidates")
-
-def mkzip(path, content_markers, entries):
-    import os as _os
-    pad = bytearray(_os.urandom(2 * 1024 * 1024))
-    if content_markers:
-        pad[0:len(content_markers)] = content_markers
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as z:
-        z.writestr("pad.bin", bytes(pad))
-        for n in entries:
-            z.writestr(n, b"data" * 100)
-
-def mktar(path, members):
-    import tarfile, io, os as _os
-    with tarfile.open(path, "w:gz") as t:
-        for m in members:
-            data = _os.urandom(2 * 1024 * 1024)
-            ti = tarfile.TarInfo(m); ti.size = len(data)
-            t.addfile(ti, io.BytesIO(data))
-
-mkzip(os.path.join(c, "SHEYTAN-Music-Visualizer-windows-x64.zip"), b"sheytan-music-visualizer", ["SHEYTAN-Music-Visualizer-windows-x64/app.txt"])
-# The real gomobile APK carries the markers inside META-INF/MANIFEST.MF
-# (writer.go emits 'Name: <entry>' for every zip entry).
-mkzip(os.path.join(c, "SHEYTAN-Music-Visualizer-android-arm64.apk"), b"Name: AndroidManifest.xml\r\nSHA1-Digest: x\r\n\r\nName: lib/arm64-v8a/libgojni.so\r\n", ["AndroidManifest.xml", "lib/arm64-v8a/libgojni.so"])
-mkzip(os.path.join(c, "SHEYTAN-Music-Visualizer-macos-arm64.app.zip"), None, ["SHEYTAN.app/Contents/Info.plist", "SHEYTAN.app/Contents/MacOS/SHEYTAN"])
-mktar(os.path.join(c, "SHEYTAN-Music-Visualizer-linux-x64.tar.gz"), ["SHEYTAN-Music-Visualizer-linux-x64/sheytan-music-visualizer"])
-PYEOF
+  stage="$(mktemp -d)"
+  # windows: pad.bin (2 MiB stored) carrying the product marker + app.txt
+  {
+    head -c 2097152 /dev/urandom > "$stage/pad.bin"
+    printf 'sheytan-music-visualizer' | dd of="$stage/pad.bin" bs=1 seek=0 conv=notrunc 2>/dev/null
+    printf 'data%.0s' $(seq 1 100) > "$stage/SHEYTAN-Music-Visualizer-windows-x64-app.txt"
+    (cd "$stage" && zip -q -0 "$dir/candidates/SHEYTAN-Music-Visualizer-windows-x64.zip" pad.bin SHEYTAN-Music-Visualizer-windows-x64-app.txt)
+  }
+  # android APK: the real gomobile APK carries the markers inside the
+  # zip entries (writer.go emits 'Name: <entry>' per entry).
+  {
+    head -c 2097152 /dev/urandom > "$stage/pad2.bin"
+    printf 'Name: AndroidManifest.xml\r\nSHA1-Digest: x\r\n\r\nName: lib/arm64-v8a/libgojni.so\r\n' | dd of="$stage/pad2.bin" bs=1 seek=0 conv=notrunc 2>/dev/null
+    printf 'manifest' > "$stage/AndroidManifest.xml"
+    printf 'gojni' > "$stage/libgojni.so"
+    (cd "$stage" && zip -q -0 "$dir/candidates/SHEYTAN-Music-Visualizer-android-arm64.apk" pad2.bin AndroidManifest.xml libgojni.so)
+  }
+  # macOS app zip
+  {
+    head -c 2097152 /dev/urandom > "$stage/pad3.bin"
+    mkdir -p "$stage/SHEYTAN.app/Contents/MacOS"
+    printf 'plist' > "$stage/SHEYTAN.app/Contents/Info.plist"
+    printf 'bin' > "$stage/SHEYTAN.app/Contents/MacOS/SHEYTAN"
+    (cd "$stage" && zip -q -0 "$dir/candidates/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" pad3.bin SHEYTAN.app/Contents/Info.plist SHEYTAN.app/Contents/MacOS/SHEYTAN)
+  }
+  # linux tar.gz with the toplevel dir
+  {
+    head -c 2097152 /dev/urandom > "$stage/blob"
+    mkdir -p "$stage/SHEYTAN-Music-Visualizer-linux-x64"
+    mv "$stage/blob" "$stage/SHEYTAN-Music-Visualizer-linux-x64/sheytan-music-visualizer"
+    (cd "$stage" && tar czf "$dir/candidates/SHEYTAN-Music-Visualizer-linux-x64.tar.gz" SHEYTAN-Music-Visualizer-linux-x64)
+  }
+  rm -rf "$stage"
 }
 
-# Break one candidate (empty windows package).
+# Break one candidate set (empty/wrong content packages).
 break_candidates() {
-  local dir="$1"
+  local dir="$1" stage
   mkdir -p "$dir/candidates"
-  python3 - "$dir" <<'PYEOF'
-import os, sys, zipfile
-d = sys.argv[1]
-c = os.path.join(d, "candidates")
-with zipfile.ZipFile(os.path.join(c, "SHEYTAN-Music-Visualizer-windows-x64.zip"), "w") as z:
-    z.writestr("pad.bin", b"no marker here")
-with zipfile.ZipFile(os.path.join(c, "SHEYTAN-Music-Visualizer-android-arm64.apk"), "w") as z:
-    z.writestr("empty.apk", b"")
-with zipfile.ZipFile(os.path.join(c, "SHEYTAN-Music-Visualizer-macos-arm64.app.zip"), "w") as z:
-    z.writestr("empty.zip", b"")
-import tarfile, io
-with tarfile.open(os.path.join(c, "SHEYTAN-Music-Visualizer-linux-x64.tar.gz"), "w:gz") as t:
-    data = b"WRONG-TOPLEVEL " * 90000
-    ti = tarfile.TarInfo("WRONG-TOPLEVEL/x"); ti.size = len(data)
-    t.addfile(ti, io.BytesIO(data))
-PYEOF
+  stage="$(mktemp -d)"
+  printf 'no marker here' > "$stage/pad.bin"
+  (cd "$stage" && zip -q -0 "$dir/candidates/SHEYTAN-Music-Visualizer-windows-x64.zip" pad.bin)
+  : > "$stage/empty.apk"
+  (cd "$stage" && zip -q -0 "$dir/candidates/SHEYTAN-Music-Visualizer-android-arm64.apk" empty.apk)
+  : > "$stage/empty.zip"
+  (cd "$stage" && zip -q -0 "$dir/candidates/SHEYTAN-Music-Visualizer-macos-arm64.app.zip" empty.zip)
+  head -c 1500000 /dev/urandom > "$stage/wrong"
+  mkdir -p "$stage/WRONG-TOPLEVEL"
+  mv "$stage/wrong" "$stage/WRONG-TOPLEVEL/x"
+  (cd "$stage" && tar czf "$dir/candidates/SHEYTAN-Music-Visualizer-linux-x64.tar.gz" WRONG-TOPLEVEL)
+  rm -rf "$stage"
 }
 
 run_gate() {

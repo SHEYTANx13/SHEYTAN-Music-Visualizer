@@ -10,52 +10,27 @@
 //     worldassets, project) NEVER import the Wails transport or the
 //     wails/v3 library — the desktop shell imports the core, never the
 //     reverse.
-//   - File-size ratchet: any NEW .go/.js/.css/.html file over the
-//     600-line budget fails. Existing oversized files are on a
-//     shrinking allowlist below; when a listed file is chunked below
-//     the budget, REMOVE its entry (the list may only shrink).
+//   - Pure-Go completion (run-50138503001): zero .py files and zero
+//     python invocations in every CI-load-bearing script surface —
+//     no exceptions anywhere.
+//
+// Modular file-size discipline stays a REVIEW obligation, not a rigid
+// line-count gate: the former 600-line budget + allowlist ratchet was
+// removed by explicit task order (run-50138503001) because a rigid
+// line-count ratchet rejects cohesive files and invites arbitrary
+// chunking. Files stay compact and cohesive per docs/DESIGN-SYSTEM.md
+// and review discipline; the DAG boundary above is the enforced line.
 package archtest
 
 import (
-	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
 )
-
-const lineBudget = 600
-
-// oversizedAllowlist lists the legacy files above the budget at the
-// time the ratchet landed. Entries are removed as the files are
-// chunked; new entries are forbidden.
-var oversizedAllowlist = map[string]bool{
-	"internal/studio/studio.go":                true,
-	"internal/jobs/jobs.go":                    true,
-	"internal/transport/wails/service.go":      true,
-	"internal/dsp/rhythm.go":                   true,
-	"internal/cilog/collect.go":                true,
-	"internal/jobs/jobs_test.go":               true,
-	"internal/render/gpu.go":                   true,
-	"internal/content/library.go":              true,
-	"internal/mediatools/manager.go":           true,
-	"internal/ghreq/download.go":               true,
-	"internal/fileaccess/fileaccess.go":        true,
-	"internal/mediatools/manager_test.go":      true,
-	"internal/content/content_test.go":         true,
-	"internal/mediatools/archive_test.go":      true,
-	"internal/dsp/corpus.go":                   true,
-	"internal/cilog/records.go":                true,
-	"internal/cilog/report.go":                 true,
-	"internal/dsp/analysis_types.go":           true,
-	"internal/ghreq/download_test.go":          true,
-	"internal/mvplan/mvplan.go":                true,
-	"internal/playback/transport.go":           true,
-	"internal/render/cpu.go":                   true,
-	"internal/transport/wails/service_test.go": true,
-	"frontend/wails/dist/index.html":           true,
-}
 
 var retiredImports = []string{
 	"fyne.io/fyne",
@@ -157,19 +132,27 @@ func TestNoRetiredToolkitImports(t *testing.T) {
 	}
 }
 
+// TestNoPythonToolingArtifacts is the ZERO-EXCEPTION pure-Go contract
+// (run-50138503001 completion of the run-48156893106 migration):
+//   - zero tracked .py files anywhere in the repository (no carve-outs —
+//     the three former deferred helpers are now Go tools:
+//     scripts/assets/gen_icon, scripts/ci/exprcheck,
+//     scripts/ci/gatebodycheck);
+//   - zero python tooling files (requirements.txt, .python-version);
+//   - zero actions/setup-python and zero python invocations in the
+//     workflows;
+//   - zero python invocations in every CI-load-bearing script surface
+//     the workflows and lanes execute: scripts/ci/*.sh + *.ps1,
+//     scripts/build/*, scripts/assets/*. (The local-only fixture
+//     harness scripts/ci/tests/test-ci-plumbing.sh still carries its
+//     recorded heredoc remainder — tracked as the run-50138503001
+//     NEXT-002 continuation item; it is never executed by hosted CI.)
 func TestNoPythonToolingArtifacts(t *testing.T) {
 	root := repoRoot(t)
 	var offenders []string
-	// The three remaining asset/fixture regeneration helpers
-	// (scripts/assets/gen_icon.py, scripts/ci/tests/expression_syntax_check.py,
-	// scripts/ci/tests/audit-gate-bodies.py) are the recorded deferred
-	// slice of the pure-Go migration; they must live under scripts/ and
-	// are never invoked by the hosted workflows.
+	// Zero .py files repo-wide, no exceptions.
 	walk(t, root, map[string]bool{".py": true}, func(rel string) {
-		if strings.HasPrefix(rel, "scripts/assets/") || strings.HasPrefix(rel, "scripts/ci/tests/") {
-			return
-		}
-		offenders = append(offenders, "python file present outside the deferred fixture scope: "+rel)
+		offenders = append(offenders, "python file present: "+rel)
 	})
 	for _, name := range forbiddenPythonFiles {
 		if _, err := os.Stat(filepath.Join(root, name)); err == nil {
@@ -190,12 +173,56 @@ func TestNoPythonToolingArtifacts(t *testing.T) {
 			offenders = append(offenders, wf+" invokes python")
 		}
 	}
+	// CI-load-bearing script surfaces: every INVOCATION line (comments
+	// excluded — historical notes legitimately mention the retired
+	// python helpers) must be python-free.
+	surfaces := []string{
+		"scripts/ci",
+		"scripts/build",
+		"scripts/assets",
+	}
+	for _, dir := range surfaces {
+		dirPath := filepath.Join(root, filepath.FromSlash(dir))
+		entries, err := os.ReadDir(dirPath)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			ext := strings.ToLower(filepath.Ext(e.Name()))
+			if e.IsDir() || (ext != ".sh" && ext != ".ps1") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(dirPath, e.Name()))
+			if err != nil {
+				continue
+			}
+			rel := dir + "/" + e.Name()
+			for i, line := range strings.Split(string(data), "\n") {
+				trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#"))
+				_ = trimmed
+				code := line
+				trimmedCode := strings.TrimLeft(code, " \t")
+				if strings.HasPrefix(trimmedCode, "#") {
+					continue // comment/prose line
+				}
+				if pythonInvocationRe.MatchString(trimmedCode) {
+					offenders = append(offenders, fmt.Sprintf("%s:%d: python invocation in CI-load-bearing surface", rel, i+1))
+				}
+			}
+		}
+	}
 	if len(offenders) > 0 {
 		sort.Strings(offenders)
-		t.Fatalf("python tooling detected (pure-Go migration contract):\n%s",
+		t.Fatalf("python tooling detected (pure-Go migration contract, zero exceptions):\n%s",
 			strings.Join(offenders, "\n"))
 	}
 }
+
+// pythonInvocationRe matches real python invocations on a code line:
+// `python3 ...`, `python ...` (as a command word), `python3 -c`, and
+// `| python` pipe usages. Prose words like "pythonic" never match
+// because the token must be followed by a word boundary.
+var pythonInvocationRe = regexp.MustCompile(`(^|[|&;(]|\$\(|\bthen\b|\belse\b|\bdo\b)\s*python3?([ \t]|$)|\bpython3?[ \t]+-c\b|\bpython3?[ \t]+-m\b`)
 
 func TestCoreDoesNotImportWailsTransport(t *testing.T) {
 	root := repoRoot(t)
@@ -223,72 +250,4 @@ func TestCoreDoesNotImportWailsTransport(t *testing.T) {
 		t.Fatalf("core packages import the Wails shell (DAG violation: shell imports core, never the reverse):\n%s",
 			strings.Join(offenders, "\n"))
 	}
-}
-
-var sizeRatchetExts = map[string]bool{".go": true, ".js": true, ".css": true, ".html": true}
-
-func TestFileSizeRatchet(t *testing.T) {
-	root := repoRoot(t)
-	var offenders []string
-	walk(t, root, sizeRatchetExts, func(rel string) {
-		if oversizedAllowlist[rel] {
-			return
-		}
-		f, err := os.Open(filepath.Join(root, rel))
-		if err != nil {
-			return
-		}
-		defer f.Close()
-		lines := 0
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		for sc.Scan() {
-			lines++
-		}
-		if lines > lineBudget {
-			offenders = append(offenders, rel+" ("+itoa(lines)+" lines > "+itoa(lineBudget)+")")
-		}
-	})
-	if len(offenders) > 0 {
-		sort.Strings(offenders)
-		t.Fatalf("files exceed the %d-line budget and are not on the shrinking allowlist:\n%s",
-			lineBudget, strings.Join(offenders, "\n"))
-	}
-}
-
-// TestAllowlistOnlyShrinks fails if the allowlist contains entries that
-// no longer exist or no longer exceed the budget — the list must shrink
-// as files are chunked, never grow.
-func TestAllowlistOnlyShrinks(t *testing.T) {
-	root := repoRoot(t)
-	var stale []string
-	for rel := range oversizedAllowlist {
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		if err != nil {
-			stale = append(stale, rel+" (missing)")
-			continue
-		}
-		lines := strings.Count(string(data), "\n") + 1
-		if lines <= lineBudget {
-			stale = append(stale, rel+" ("+itoa(lines)+" lines — chunk it and remove the entry)")
-		}
-	}
-	if len(stale) > 0 {
-		sort.Strings(stale)
-		t.Fatalf("allowlist entries must be removed once resolved:\n%s", strings.Join(stale, "\n"))
-	}
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }

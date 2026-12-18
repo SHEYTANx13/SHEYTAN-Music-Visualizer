@@ -33,11 +33,21 @@
 #     recorded as SKIPPED, never as passed.
 #   - The script exits non-zero if any required gate failed.
 #
-# Build tag note: the WGPU dependency (github.com/go-webgpu/goffi) uses
-# its own fakecgo/dlopen stubs that the Go internal linker cannot place
-# into a CGO binary; -tags goffi_static selects goffi's static dlopen
-# path and is REQUIRED for every build that links the Go-Gui shell + wgpu together
-# (see docs/ai-notes.md). The tag is harmless on Windows.
+# Build tag note (run-50138503001 repair): the tag set is the PRODUCTION
+# shell profile "goffi_static,purego,sheytan_nogpu" — the exact set the
+# app-wails product build (build-wails-shell below) and the canonical
+# AGENTS.md suite lane use. Two reasons, both verified on this run:
+#   1. goffi_static selects goffi's static dlopen path, REQUIRED for the
+#      wgpu (github.com/go-webgpu/goffi) link inside a CGO binary (see
+#      docs/ai-notes.md).
+#   2. Wails v3.1.0 gates its linux webview binding on `purego`:
+#      without it, `linux && cgo` selects the pkg-config-linked binding
+#      that demands gtk4/webkitgtk-6.0 -dev packages at BUILD time —
+#      absent on hosted runners (they install only the runtime libs) —
+#      so every goffi_static-only gate failed with "Package 'gtk4',
+#      required by 'virtual:world', not found". With purego the
+#      runtime-dlopen binding the product actually ships is compiled
+#      and tested instead.
 
 # Justifications (shellcheck):
 #   SC2086: unquoted $GO_TAGS splitting is the documented argv contract
@@ -113,10 +123,10 @@ note "Product:  SHEYTAN Music Visualizer (SHEYTAN™, licensor Parsaetak)"
 note "Mode:     $MODE"
 note "Host:     $(uname -srm)"
 note "Started:  $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-note "Build tag: goffi_static (Go-Gui shell + wgpu link compatibility)"
+note "Build tag: goffi_static,purego,sheytan_nogpu (production Wails shell profile + wgpu link compatibility)"
 note "=============================================================="
 
-GO_TAGS="-tags goffi_static"
+GO_TAGS="-tags goffi_static,purego,sheytan_nogpu"
 
 # Missing-prerequisite honesty (docs/agent.md §4 vocabulary): without the Go
 # toolchain NOTHING in this script can be verified. Dependent gates are
@@ -548,6 +558,14 @@ if [ "$MODE" = "desktop" ]; then
       CI_TOOL_CONTEXT="gate:package-verify (path with spaces + app-managed media-tools export proofs)" ci_capture "$JOB" verify-extracted-path-with-spaces bash -c '
         set -euo pipefail
         SPACES_DIR="$1"; LOG_DIR="$2"; REPO_ROOT="$3"
+        # Run-50138503001 repair: the export-proof loop below parses the
+        # app-managed ffprobe JSON through the pure-Go jsonfield tool.
+        # run_jsonfield is defined HERE (inside this bash -c child):
+        # the parent's definition lives below this block's scope and a
+        # bash -c child never inherits caller functions, so both codec
+        # proofs of that run failed with "could not be parsed" while the
+        # MP4s themselves were valid.
+        run_jsonfield() { "$REPO_ROOT/bin/ci-tools/jsonfield" "$@"; }
         PROOF_H264="$LOG_DIR/export-proof-h264.result.txt"
         PROOF_H265="$LOG_DIR/export-proof-h265.result.txt"
         rm -f "$PROOF_H264" "$PROOF_H265"

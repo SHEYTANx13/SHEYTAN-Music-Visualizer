@@ -72,8 +72,8 @@
 # control-byte evidence (run 44462492262: windows phase2-build.log
 # failed the byte-level gate on exactly this defect class). The whole
 # chunk is additionally routed through the capture-time sanitizer chain
-# (scripts/ci/Write-SanitizedChunk.ps1: CI_SANITIZER_EXE -> python
-# fallback -> LF-normalized raw with a loud marker), which adds
+# (scripts/ci/Write-SanitizedChunk.ps1: CI_SANITIZER_EXE -> go run
+# ./cmd/cisanitize fallback -> LF-normalized raw with a loud marker), which adds
 # credential redaction on top of the line-level ASCII conversion below.
 
 # ASCII LOG CONTRACT (run 44330231458 remediation): every line that

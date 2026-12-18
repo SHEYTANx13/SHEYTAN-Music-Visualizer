@@ -17,6 +17,15 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.." || exit 3
 REPO_ROOT="$PWD"
+# Run-50138503001 pure-Go migration: build the jsonfield reader once.
+JSONFIELD_BIN=""
+if [ -x "$REPO_ROOT/bin/ci-tools/jsonfield" ]; then
+  JSONFIELD_BIN="$REPO_ROOT/bin/ci-tools/jsonfield"
+elif command -v go >/dev/null 2>&1; then
+  mkdir -p "$REPO_ROOT/bin/ci-tools"
+  (cd "$REPO_ROOT" && go build -o bin/ci-tools/jsonfield ./scripts/ci/jsonfield) && JSONFIELD_BIN="$REPO_ROOT/bin/ci-tools/jsonfield"
+fi
+[ -n "$JSONFIELD_BIN" ] || { echo "ERROR: jsonfield unavailable (no prebuilt binary and no Go toolchain)"; exit 1; }
 # Pure-Go helper runners (run-48156893106 migration). GOOS/GOARCH/CGO
 # are cleared so a pure-Go helper always compiles for the HOST.
 TOOLS_BIN="$REPO_ROOT/bin/ci-tools"
@@ -45,9 +54,26 @@ run_obs() {
   printf '%s' "$3" | OBSERVER "$1" "$2" > /tmp/obs-out.json 2>/dev/null || true
   OBS="$(cat /tmp/obs-out.json 2>/dev/null || echo '{}')"
 }
+# Run-50138503001 pure-Go migration: the JSON readers are the stdlib-only
+# Go tool scripts/ci/jsonfield (bin/ci-tools/jsonfield). The wrapper keeps
+# the python-repr surface (True/False/None) the assertions were written
+# against, so only the reader changed. The binary is passed QUOTED and the
+# doc as an argument — the former stdin-piped reader broke under the
+# pipeline + nested command substitution on this bash (parse-error class).
+jsonfield_of() { # jsonfield_of <doc> <key> <default>
+  local out
+  out="$(printf '%s' "$1" | "$JSONFIELD_BIN" --key "$2" --default "$3" 2>/dev/null)" || out="parse-error"
+  case "$out" in
+    true) out="True" ;;
+    false) out="False" ;;
+    null) out="None" ;;
+  esac
+  printf '%s' "$out"
+}
 check() {  # check <json> <expected-observed> <expected-verified>
-  obs="$(printf '%s' "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("observed","?"))' 2>/dev/null || echo parse-error)"
-  ver="$(printf '%s' "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("verified","?"))' 2>/dev/null || echo parse-error)"
+  local obs ver
+  obs="$(jsonfield_of "$1" observed '?')"
+  ver="$(jsonfield_of "$1" verified '?')"
   [ "$obs" = "$2" ] && [ "$ver" = "$3" ]
 }
 
@@ -144,11 +170,10 @@ w_write() { # w_write <evidence-dir> <archive> <out.json> <commit-verified> [com
     --commit-reason "" >/dev/null 2>&1
 }
 
-w_field() { # w_field <json> <python-expr>
-  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(sys.argv[2] and eval(sys.argv[2]) or '')" "$1" "$2" 2>/dev/null
-}
-w_get() { # w_get <json> <key>
-  python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]))" "$1" "$2" 2>/dev/null
+w_get() { # w_get <json-file> <key>  (python-repr-compatible field reader)
+  local doc
+  doc="$(cat "$1" 2>/dev/null || echo '{}')"
+  jsonfield_of "$doc" "$2" "None"
 }
 
 # W1: all-green evidence + clean archive + verified commit -> VERIFIED with

@@ -172,15 +172,19 @@ exit_var=7" ]; then
   else
     report FAIL "$label" "exit-code contract broken: $(tr '\n' ' ' <"$2")"
   fi
-  if python3 - "$T/ci-logs/gate-results/TESTSTEP.result.json" <<'PYEOF'
-import json, sys
-d = json.load(open(sys.argv[1]))
-assert d.get("job"), "job field empty"
-assert d.get("gate"), "gate field empty"
-assert isinstance(d.get("command"), list) and d["command"], "command field empty"
-assert d.get("exit_code") == 7 and d.get("verdict") == "FAIL", d
-PYEOF
-  then
+  # Run-50138503001 pure-Go migration: the gate-results JSON assertions
+  # run through the stdlib-only Go tool scripts/ci/jsonfield.
+  JF=""
+  [ -x "$REPO_ROOT/bin/ci-tools/jsonfield" ] && JF="$REPO_ROOT/bin/ci-tools/jsonfield"
+  [ -n "$JF" ] || { mkdir -p "$REPO_ROOT/bin/ci-tools"; (cd "$REPO_ROOT" && go build -o bin/ci-tools/jsonfield ./scripts/ci/jsonfield) && JF="$REPO_ROOT/bin/ci-tools/jsonfield"; }
+  res_json="$T/ci-logs/gate-results/TESTSTEP.result.json"
+  if [ -n "$JF" ] \
+     && [ -n "$(printf '%s' "$(cat "$res_json" 2>/dev/null)" | "$JF" --key job --default "")" ] \
+     && [ -n "$(printf '%s' "$(cat "$res_json" 2>/dev/null)" | "$JF" --key gate --default "")" ] \
+     && [ "$(printf '%s' "$(cat "$res_json" 2>/dev/null)" | "$JF" --key command --default "")" != "" ] \
+     && [ "$(printf '%s' "$(cat "$res_json" 2>/dev/null)" | "$JF" --key command --default "")" != "[]" ] \
+     && [ "$(printf '%s' "$(cat "$res_json" 2>/dev/null)" | "$JF" --key exit_code --default 0)" = "7" ] \
+     && [ "$(printf '%s' "$(cat "$res_json" 2>/dev/null)" | "$JF" --key verdict --default "")" = "FAIL" ]; then
     report PASS "$label" "gate-results JSON present with non-empty job/gate/command"
   else
     report FAIL "$label" "gate-results JSON missing or fields empty"

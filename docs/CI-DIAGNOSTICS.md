@@ -1,3 +1,18 @@
+## 2026-12-18 (run 50138503001/50138503162 repair) — collector rc=2 signature class closed
+
+The run-50138503001 `collector_rc=2; build rc=0` + manifest-missing
+signature (run 42376176493 class) had a NEW producer cause: the Go
+write-manifest binary was invoked in collect-logs / codeql-collect
+without ever being built in those jobs. Both jobs now run a
+"Build pure-Go CI tools (host binaries)" step (env -u
+GOOS/GOARCH/CGO_ENABLED guards); build-android prebuilds validate-apk.
+The emergency emitter is pure Go (scripts/ci/emergencyemit) and
+reproduces the exact record schema of the fallback reports, including
+the run-42376176493 manifest-state diagnosis records. The
+build-vs-invoke contract is pinned by
+scripts/ci/tests/test-workflow-ci-tools-contract.sh (negative control
+included).
+
 # CI diagnostics — reading a red (or green) run
 
 Status: current as of run 42939743766 repair (2026-11-11).

@@ -46,18 +46,25 @@ if [ ! -f "$ARCHIVE" ]; then
   exit 2
 fi
 
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 TMP="$(mktemp -d)"
 trap 'rm -rf -- "$TMP"' EXIT
 
 # ---- entry-name safety + listing (BEFORE any extraction) -------------------
+# Run-50138503001 pure-Go migration: zip listing/extraction goes through
+# the stdlib-only Go tool scripts/ci/zipinspect (no python3 anywhere in
+# the packaging gates).
+ZIPBIN=""
+if [ -x "$REPO_ROOT/bin/ci-tools/zipinspect" ]; then
+  ZIPBIN="$REPO_ROOT/bin/ci-tools/zipinspect"
+elif command -v go >/dev/null 2>&1; then
+  mkdir -p "$REPO_ROOT/bin/ci-tools"
+  (cd "$REPO_ROOT" && go build -o bin/ci-tools/zipinspect ./scripts/ci/zipinspect 2>/dev/null) && ZIPBIN="$REPO_ROOT/bin/ci-tools/zipinspect"
+fi
 case "$ARCHIVE" in
   *.zip)
-    python3 - "$ARCHIVE" > "$TMP/entries.txt" <<'PYLIST' || { echo "ERROR: cannot list zip entries: $ARCHIVE" >&2; exit 2; }
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z:
-    for name in z.namelist():
-        print(name)
-PYLIST
+    [ -n "$ZIPBIN" ] || { echo "ERROR: zipinspect unavailable (no prebuilt binary and no Go toolchain)" >&2; exit 2; }
+    "$ZIPBIN" list "$ARCHIVE" > "$TMP/entries.txt" || { echo "ERROR: cannot list zip entries: $ARCHIVE" >&2; exit 2; }
     ;;
   *)
     tar -tf "$ARCHIVE" > "$TMP/entries.txt" 2>/dev/null || { echo "ERROR: cannot list tar entries: $ARCHIVE" >&2; exit 2; }
@@ -72,7 +79,7 @@ fi
 # ---- extraction (the walk covers every regular file) -----------------------
 mkdir -p "$TMP/extracted"
 case "$ARCHIVE" in
-  *.zip) python3 -m zipfile -e "$ARCHIVE" "$TMP/extracted" >/dev/null ;;
+  *.zip) "$ZIPBIN" extract "$ARCHIVE" "$TMP/extracted" >/dev/null || { echo "ERROR: cannot extract zip entries: $ARCHIVE" >&2; exit 2; } ;;
   *) tar -xf "$ARCHIVE" -C "$TMP/extracted" ;;
 esac
 
