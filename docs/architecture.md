@@ -9,7 +9,7 @@ describe; this page is the orientation layer.
 | Package | Owns |
 | --- | --- |
 | `cmd/sheytan-music-visualizer` | CLI authority: flag parsing, `--version`, `--self-check` (foundation invariants, machine-readable result file), `--export-cli`, world-OBJ export. It never opens a window. |
-| `cmd/app-wails` | THE product desktop entry: bootstrap-first logging, then the Wails v3 single-window web shell (`internal/transport/wails.BuildApp`, `//go:build purego && sheytan_nogpu`). `--version` / `--build-info-json` print identity and exit; the desktop product executable ships from this package as `SHEYTAN-MV.exe` — the single `.exe` in the Windows package (owner blueprint 30 Nov 2026 §02; the CLI authority below is a CI-only tool, built into `ci-logs/tools`, never packaged). |
+| `cmd/app-wails` | THE product desktop entry: bootstrap-first logging, then the Wails v3 single-window web shell (`internal/transport/wails.BuildApp`, `//go:build purego`). `--version` / `--build-info-json` print identity and exit; the desktop product executable ships from this package as `SHEYTAN-MV.exe` — the single `.exe` in the Windows package (owner blueprint 30 Nov 2026 §02; the CLI authority below is a CI-only tool, built into `ci-logs/tools`, never packaged). |
 | `cmd/app-android` | The gomobile/x-mobile carrier (`gui_mobile.go` glue, headless variant for CI self-check evidence). No go-gui, no Fyne. |
 | `cmd/ci-log-collector` | Consolidated plain-text run report (`log.txt`); stdlib-only so it builds even when the app dependency graph is broken. |
 | `internal/apppaths` | THE data-layout authority: portable vs installed mode resolution, directory bootstrap, legacy-log migration (copy, never move). |
@@ -138,7 +138,7 @@ real-time preview canvas is owned by the native render stack.
 - `internal/transport/wails/service.go` is deliberately toolkit-free
   and headless-testable: the facade validates every frontend-supplied
   argument in Go before any dialog or job starts, and only the window
-  lifecycle (`app.go`, `purego && sheytan_nogpu`) touches the Wails
+  lifecycle (`app.go`, `purego`) touches the Wails
   application package.
 - **Close/shutdown:** every close surface — the web `app.quit` command
   and the window titlebar — ends in ONE teardown path: the Wails

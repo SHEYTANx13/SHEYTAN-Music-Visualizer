@@ -143,10 +143,10 @@ func TestNoRetiredToolkitImports(t *testing.T) {
 //     workflows;
 //   - zero python invocations in every CI-load-bearing script surface
 //     the workflows and lanes execute: scripts/ci/*.sh + *.ps1,
-//     scripts/build/*, scripts/assets/*. (The local-only fixture
-//     harness scripts/ci/tests/test-ci-plumbing.sh still carries its
-//     recorded heredoc remainder — tracked as the run-50138503001
-//     NEXT-002 continuation item; it is never executed by hosted CI.)
+//     scripts/ci/tests/*.sh (the local-only fixture harnesses included —
+//     the former test-ci-plumbing.sh heredoc remainder was converted to
+//     jsonfield/wfassert Go calls by the run-50205916930 repair,
+//     completing NEXT-002), scripts/build/*, scripts/assets/*.
 func TestNoPythonToolingArtifacts(t *testing.T) {
 	root := repoRoot(t)
 	var offenders []string
@@ -178,6 +178,7 @@ func TestNoPythonToolingArtifacts(t *testing.T) {
 	// python helpers) must be python-free.
 	surfaces := []string{
 		"scripts/ci",
+		"scripts/ci/tests",
 		"scripts/build",
 		"scripts/assets",
 	}

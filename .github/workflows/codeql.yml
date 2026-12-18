@@ -110,10 +110,10 @@ jobs:
             fi
 
             # Dependency-graph reconciliation (run 44648357437, failure
-            # 2.12; run-50138503162 comment refresh): the traced build
-            # profile is `go vet -tags "goffi_static,purego,sheytan_nogpu"
-            # ./...` plus the manual traced build of the same production
-            # profile. The product desktop shell is the Wails v3 web
+            # 2.12; run-50205916930 repair removed sheytan_nogpu): the
+            # traced build profile is `go vet -tags "goffi_static,purego"
+            # ./...` plus the manual traced build of the same CGO
+            # production profile. The product desktop shell is the Wails v3 web
             # shell (cmd/app-wails) in its purego profile: the linux
             # backend DLOPENS GTK4/WebKitGTK at RUNTIME and needs NO
             # X11/Wayland/GL -dev headers or pkg-config UI modules at
@@ -176,11 +176,10 @@ jobs:
           : > "$CI_LOG_FILE"
           # shellcheck source=../ci/capture.sh
           source scripts/ci/capture.sh
-          # Tag contract (run-50138503162 repair): the vet gate and the
-          # traced build use the PRODUCTION shell profile tags
-          # "goffi_static,purego,sheytan_nogpu" — exactly the set the
-          # app-wails product build uses in build.yml and the canonical
-          # AGENTS.md lane. goffi_static ALONE selects wails v3.1.0's
+          # Tag contract (run-50138503162 repair; run-50205916930 repair
+          # removed sheytan_nogpu): the vet gate and the traced build use
+          # the CGO verification profile "goffi_static,purego" — the set
+          # the canonical AGENTS.md CGO lane uses. goffi_static ALONE selects wails v3.1.0's
           # `linux && cgo && !purego` webview binding, which demands
           # gtk4/webkitgtk-6.0 pkg-config .pc files at BUILD time; those
           # -dev packages are NOT installed here (only runtime libs
@@ -193,7 +192,7 @@ jobs:
           # under the same CGO_ENABLED=1 / CC=gcc configuration.
           rc=0
           CI_TOOL_CONTEXT="gate:codeql-pre-trace-vet (CGO_ENABLED=1 CC=gcc; go $(go version 2>/dev/null | awk '{print $3}' || echo '?'))" \
-            ci_capture "$CI_JOB_ID" codeql-go-vet go vet -tags "goffi_static,purego,sheytan_nogpu" ./... || rc=$?
+            ci_capture "$CI_JOB_ID" codeql-go-vet go vet -tags "goffi_static,purego" ./... || rc=$?
           exit "$rc"
 
       - name: Initialize CodeQL (Go)
@@ -214,8 +213,8 @@ jobs:
           # shellcheck source=../ci/capture.sh
           source scripts/ci/capture.sh
           rc=0
-          CI_TOOL_CONTEXT="gate:codeql-traced-build (INSIDE CodeQL tracing; CGO_ENABLED=1; CC=gcc; -tags goffi_static,purego,sheytan_nogpu)" \
-            ci_capture "$CI_JOB_ID" codeql-go-build-traced go build -tags "goffi_static,purego,sheytan_nogpu" ./... || rc=$?
+          CI_TOOL_CONTEXT="gate:codeql-traced-build (INSIDE CodeQL tracing; CGO_ENABLED=1; CC=gcc; -tags goffi_static,purego)" \
+            ci_capture "$CI_JOB_ID" codeql-go-build-traced go build -tags "goffi_static,purego" ./... || rc=$?
           exit "$rc"
 
       - name: Perform CodeQL Analysis (Go)

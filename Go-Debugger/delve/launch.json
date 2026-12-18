@@ -7,7 +7,7 @@
       "request": "launch",
       "mode": "debug",
       "program": "${workspaceFolder}/cmd/app-wails",
-      "buildFlags": "-tags goffi_static,purego,sheytan_nogpu",
+      "buildFlags": "-tags goffi_static,purego",
       "env": {
         "SHEYTAN_LOG_DIR": "${workspaceFolder}/Go-Debugger/out/logs"
       }

@@ -1,5 +1,5 @@
 // Command app-wails is the Wails v3 web-technology shell entry point
-//go:build purego && sheytan_nogpu
+//go:build purego
 
 // for SHEYTAN Music Visualizer BETA.
 //

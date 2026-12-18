@@ -37,16 +37,14 @@
 //     library, so it compiles and runs headless (go test works on a
 //     display-less machine).
 //   - app.go and the cmd/app-wails entry point are guarded by
-//     //go:build purego && sheytan_nogpu: the Wails v3 shell requires
-//     the cgo-free purego build profile, and the native GoGPU (gogpu)
-//     stack cannot be linked into the same cgo-free binary (both ship
-//     their own fakecgo symbols), so the web-shell profile always
-//     renders through the honest CPU renderer with the exact reason
-//     recorded in BackendInfo.
-//     Wails v3 application package, which on linux/darwin requires
-//     either cgo or the purego build tag (upstream buildguard). With
-//     CGO_ENABLED=0 and no tags, a plain go test of this package must
-//     still compile — hence the split.
+//     //go:build purego: the Wails v3 shell requires the cgo-free
+//     purego build profile on linux/darwin (upstream buildguard; a
+//     Wails v3 application package which there needs either cgo or
+//     the purego tag). The native GoGPU (gogpu) renderer is linked
+//     into every shipped profile — including the cgo-free purego
+//     shell — and selects hardware backends first, downgrading to the
+//     honest CPU renderer with the exact reason recorded in
+//     BackendInfo whenever no working hardware adapter exists.
 //
 // The JS side talks to Go through the /api/* endpoints of the asset
 // handler (fetch-based, verified by httptest). The Wails runtime

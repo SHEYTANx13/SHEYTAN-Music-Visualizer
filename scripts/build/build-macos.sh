@@ -205,7 +205,7 @@ else
   # with the shell icon (icon.icns from the tracked iconset via
   # iconutil) and the CLI as a companion tool.
   GUI_EXE_OK=0
-  if ci_capture_journaled "$JOB" build-wails-shell go build -trimpath $GO_TAGS -tags "purego,sheytan_nogpu" "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/app-wails ./cmd/app-wails; then
+  if ci_capture_journaled "$JOB" build-wails-shell go build -trimpath $GO_TAGS -tags "goffi_static,purego,nofakecgo" "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/app-wails ./cmd/app-wails; then
     GUI_EXE_OK=1
   else
     fail_gate build-wails-shell

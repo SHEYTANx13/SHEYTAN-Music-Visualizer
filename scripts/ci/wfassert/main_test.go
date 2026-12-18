@@ -71,3 +71,18 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+func TestDagStructureOnRealWorkflows(t *testing.T) {
+	bd := filepath.Join("..", "..", ".github", "workflows", "build.yml")
+	cq := filepath.Join("..", "..", ".github", "workflows", "codeql.yml")
+	if _, err := os.Stat(bd); err != nil {
+		t.Skipf("workflows not reachable from checkout: %v", err)
+	}
+	var sink strings.Builder
+	if rc := cmdDagStructure(bd, cq, &sink); rc != 0 {
+		t.Errorf("dag-structure rc=%d out=%s", rc, sink.String())
+	}
+	if !strings.Contains(sink.String(), "DAG-CHECKS-FAILED=0") {
+		t.Errorf("expected zero failed DAG checks, out=%s", sink.String())
+	}
+}

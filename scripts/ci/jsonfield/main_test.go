@@ -4,6 +4,7 @@ package main
 // loud malformed-JSON failure.
 
 import (
+	"io"
 	"strings"
 	"testing"
 )
@@ -70,5 +71,23 @@ func TestUsageErrors(t *testing.T) {
 	got = runWithStdin(t, []string{"--key", "a", "--bool", "b"}, `{"a":1}`)
 	if got.code != 2 {
 		t.Fatalf("both mode flags must exit 2, got %d", got.code)
+	}
+}
+
+func TestLenMode(t *testing.T) {
+	var out strings.Builder
+	rc := run([]string{"--len", "jobs"}, strings.NewReader(`{"jobs":[{"name":"a"},{"name":"b"},{"name":"c"},{"name":"d"}]}`), &out, io.Discard)
+	if rc != 0 || out.String() != "4\n" {
+		t.Fatalf("len jobs rc=%d out=%q", rc, out.String())
+	}
+	out.Reset()
+	rc = run([]string{"--len", "downloads"}, strings.NewReader(`{"jobs":[]}`), &out, io.Discard)
+	if rc != 0 || out.String() != "0\n" {
+		t.Fatalf("absent path rc=%d out=%q", rc, out.String())
+	}
+	out.Reset()
+	rc = run([]string{"--len", "codeql"}, strings.NewReader(`{"codeql":{"result":"x"}}`), &out, io.Discard)
+	if rc != 0 || out.String() != "1\n" {
+		t.Fatalf("object len rc=%d out=%q", rc, out.String())
 	}
 }

@@ -304,9 +304,9 @@ jobs:
           CGO_ENABLED: '0'
           SHEYTAN_BUILD_COMMIT: ${{ github.sha }}
         run: |
-          go build -tags "purego,sheytan_nogpu" -o ci-logs/SHEYTAN-MV-smoke.exe ./cmd/app-wails
+          go build -tags "purego,nofakecgo" -o ci-logs/SHEYTAN-MV-smoke.exe ./cmd/app-wails
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Write-Output "SHEYTAN-MV product shell built (purego, sheytan_nogpu profile; CPU renderer honest fallback; smoke copy only — the package binary comes from build-windows.ps1)"
+          Write-Output "SHEYTAN-MV product shell built (purego,nofakecgo pure-Go full-GPU profile; hardware backends compiled with honest CPU/software fallback; smoke copy only — the package binary comes from build-windows.ps1)"
 
       # ------------------------------------------------------------------
       # CANONICAL ONE-PACKAGE CONTRACT (run 42939743766 §5, replacing the
@@ -737,20 +737,26 @@ jobs:
 
       # ------------------------------------------------------------------
       # Presentation-shell build gates (Go-Gui + Wails migration, run
-      # 44462492262). The native Go-Gui shell (Gio) is the production
-      # desktop shell; the Wails v3 web shell is the cgo-free purego
-      # profile (sheytan_nogpu: the gogpu fakecgo stack cannot share a
-      # binary with Wails' purego fakecgo, so the web-shell profile
-      # renders through the honest CPU renderer). Both shells build from
-      # the same toolkit-free core and shared presentation contracts.
+      # 44462492262; run-50205916930 repair removed sheytan_nogpu: the
+      # GoGPU renderer is linked into EVERY build). This CGO compile-
+      # coverage build uses "goffi_static,purego" (the CGO lane needs
+      # goffi's static profile: the dynamic goffi path fails with
+      # "unhandled relocation ... (SDYNIMPORT)" inside a CGO binary).
+      # The PRODUCT shell profile is the pure-Go full-GPU build
+      # "purego,nofakecgo" below and in build-linux.sh/build-windows.ps1:
+      # goffi and purego both ship internal/fakecgo and cannot link
+      # together under CGO_ENABLED=0 (go-webgpu/goffi#22), so nofakecgo
+      # reuses purego's cgo runtime and keeps goffi's dynamic loader
+      # (hardware GPU) active. Both shells build from the same
+      # toolkit-free core and shared presentation contracts.
       # ------------------------------------------------------------------
-      - name: Build Wails v3 web shell (app-wails, purego profile)
+      - name: Build Wails v3 web shell (app-wails, CGO compile coverage)
         env:
           SHEYTAN_BUILD_COMMIT: ${{ github.sha }}
           CGO_ENABLED: '1'
         run: |
           set -o pipefail
-          CGO_ENABLED=1 go build -tags "goffi_static,purego,sheytan_nogpu" -o /tmp/app-wails ./cmd/app-wails 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build.log
+          CGO_ENABLED=1 go build -tags "goffi_static,purego" -o /tmp/app-wails ./cmd/app-wails 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build.log
           exit "${PIPESTATUS[0]}"
 
       - name: Build Wails v3 web shell and cross-compiles (purego, cgo-free)
@@ -758,11 +764,11 @@ jobs:
           set -o pipefail
           {
             echo "[section] linux (host) purego build"
-            CGO_ENABLED=0 go build -tags "purego,sheytan_nogpu" -o /tmp/app-wails-linux ./cmd/app-wails && echo "linux build: OK" || echo "linux build: FAIL"
+            CGO_ENABLED=0 go build -tags "purego,nofakecgo" -o /tmp/app-wails-linux ./cmd/app-wails && echo "linux build: OK" || echo "linux build: FAIL"
             echo "[section] windows/amd64 cross-compile"
-            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "purego,sheytan_nogpu" -o /tmp/app-wails.exe ./cmd/app-wails && echo "windows build: OK" || echo "windows build: FAIL"
+            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "purego,nofakecgo" -o /tmp/app-wails.exe ./cmd/app-wails && echo "windows build: OK" || echo "windows build: FAIL"
             echo "[section] darwin/arm64 cross-compile (compile evidence; codesign/run happens on macOS runners)"
-            CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags "purego,sheytan_nogpu" -o /tmp/app-wails-darwin ./cmd/app-wails && echo "darwin build: OK" || echo "darwin build: FAIL"
+            CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags "purego,nofakecgo" -o /tmp/app-wails-darwin ./cmd/app-wails && echo "darwin build: OK" || echo "darwin build: FAIL"
           } 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build.log
           exit "${PIPESTATUS[0]}"
 
@@ -1080,13 +1086,13 @@ jobs:
       - name: Build Wails v3 web shell (app-wails, arm64, purego profile)
         run: |
           set -o pipefail
-          CGO_ENABLED=1 go build -tags "goffi_static,purego,sheytan_nogpu" -o /tmp/app-wails-darwin ./cmd/app-wails 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build-macos.log
+          CGO_ENABLED=1 go build -tags "goffi_static,purego,nofakecgo" -o /tmp/app-wails-darwin ./cmd/app-wails 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build-macos.log
           exit "${PIPESTATUS[0]}"
 
       - name: Build Wails v3 web shell (darwin arm64, purego cgo-free)
         run: |
           set -o pipefail
-          CGO_ENABLED=0 go build -tags "purego,sheytan_nogpu" -o /tmp/app-wails-darwin ./cmd/app-wails 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build-macos.log
+          CGO_ENABLED=0 go build -tags "purego,nofakecgo" -o /tmp/app-wails-darwin ./cmd/app-wails 2>&1 | "$CI_BIN/cisanitize" | tee ci-logs/wails-build-macos.log
           exit "${PIPESTATUS[0]}"
 
       # ------------------------------------------------------------------

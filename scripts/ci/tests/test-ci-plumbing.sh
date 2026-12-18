@@ -23,10 +23,16 @@ REPO_ROOT="$PWD"
 # exact passthrough through prebuilt host binaries).
 TOOLS_BIN="$REPO_ROOT/bin/ci-tools"
 mkdir -p "$TOOLS_BIN"
-if [ ! -x "$TOOLS_BIN/write-manifest" ]; then
-  (cd "$REPO_ROOT" && go build -o bin/ci-tools/write-manifest ./scripts/ci/write-manifest) || {
-    echo "ERROR: pure-Go CI tool build failed (write-manifest)"; exit 1; }
-fi
+for tool in write-manifest jsonfield wfassert; do
+  if [ ! -x "$TOOLS_BIN/$tool" ]; then
+    (cd "$REPO_ROOT" && go build -o "bin/ci-tools/$tool" "./scripts/ci/$tool") || {
+      echo "ERROR: pure-Go CI tool build failed ($tool)"; exit 1; }
+  fi
+done
+# jsonfield helper (run-50205916930 conversion): every JSON assertion in
+# this fixture goes through the pure-Go reader — this file stays
+# interpreter-free (the archtest gate counts the interpreter name at 0).
+jf() { "$TOOLS_BIN/jsonfield" "$@"; }
 PASSED=0; FAILED=0; NOT_RUN=0
 
 report() { # report <PASS|FAIL|NOT RUN> <fixture-id> <detail>
@@ -173,150 +179,38 @@ fi
   echo "rc=$?" > "$T/rc.txt"
   ci_capture fixture-job fail-gate bash -c 'exit 3'
 ) >/dev/null 2>&1
-if python3 -c "
-import json, sys
-ok = json.load(open('$T/ci-logs/gate-results/result-gate.result.json'))
-bad = json.load(open('$T/ci-logs/gate-results/fail-gate.result.json'))
-assert ok['gate'] == 'result-gate' and ok['exit_code'] == 0 and ok['verdict'] == 'PASS', ok
-assert ok['executed'] is True and ok['tool_context'] == 'test-context', ok
-assert ok['command'] == ['bash', '-c', 'exit 0'], ok
-assert bad['exit_code'] == 3 and bad['verdict'] == 'FAIL' and bad['executed'] is True, bad
-assert 'started_utc' in ok and 'ended_utc' in ok and 'workdir' in ok and 'log_file' in ok
-" 2>/dev/null; then
+# (run-50205916930 conversion: the python -c JSON assertions became
+# jsonfield reads; malformed JSON fails loudly inside the substitution
+# and lands in the FAIL branch below.)
+okj="$T/ci-logs/gate-results/result-gate.result.json"
+badj="$T/ci-logs/gate-results/fail-gate.result.json"
+if [ -f "$okj" ] && [ -f "$badj" ] \
+   && [ "$(jf --key gate < "$okj")" = "result-gate" ] \
+   && [ "$(jf --path exit_code < "$okj")" = "0" ] \
+   && [ "$(jf --key verdict < "$okj")" = "PASS" ] \
+   && [ "$(jf --bool executed < "$okj")" = "true" ] \
+   && [ "$(jf --key tool_context < "$okj")" = "test-context" ] \
+   && [ "$(jf --path command.0 < "$okj")" = "bash" ] \
+   && [ "$(jf --path command.1 < "$okj")" = "-c" ] \
+   && [ "$(jf --path command.2 < "$okj")" = "exit 0" ] \
+   && [ "$(jf --path exit_code < "$badj")" = "3" ] \
+   && [ "$(jf --key verdict < "$badj")" = "FAIL" ] \
+   && [ "$(jf --bool executed < "$badj")" = "true" ] \
+   && [ "$(jf --key started_utc --default MISSING < "$okj")" != "MISSING" ] \
+   && [ "$(jf --key ended_utc --default MISSING < "$okj")" != "MISSING" ] \
+   && [ "$(jf --key workdir --default MISSING < "$okj")" != "MISSING" ] \
+   && [ "$(jf --key log_file --default MISSING < "$okj")" != "MISSING" ]; then
   report PASS "D34" "per-gate result JSON: PASS and FAIL records with command vector, context, UTC window"
 else
   report FAIL "D34" "gate-results JSON missing, invalid, or incomplete"
 fi
 
-# ---------- B7-B13: workflow DAG structure assertions (python) -------------
-python3 - "$BD" "$CQ" <<'PY' > "$T/dag.txt" 2>&1
-import re, sys
-bd_path, cq_path = sys.argv[1], sys.argv[2]
-bd = open(bd_path).read()
-cq = open(cq_path).read()
-checks = []
-def check(name, cond, detail=""):
-    checks.append((name, bool(cond), detail))
-
-# B7: preflight failure must not suppress Windows/Linux: no success-only needs
-check("B7-no-needs-preflight-windows",
-      not re.search(r"build-windows:\n(?:.*\n)*?\s+needs: preflight", bd))
-check("B7-no-needs-preflight-linux",
-      not re.search(r"build-linux:\n(?:.*\n)*?\s+needs: preflight", bd))
-
-# B11: collector depends on ALL evidence jobs (the four platform
-# targets; run 46255704023 removed the hosted preflight job by explicit
-# task order, so the collector's needs list carries the platforms only)
-# and the collector's job-level condition is the plain always() form
-# (run 44449832903 repair: the consolidated report must still be
-# produced after a user cancellation, so && !cancelled() must not
-# return there).
-check("B11-collector-needs-all",
-      "needs: [build-windows, build-linux, build-macos, build-android]" in bd
-      and "needs: [preflight, build-windows, build-linux, codeql]" not in bd)
-check("B11-collector-always", "\n    if: always()\n" in bd)
-
-# B10: CodeQL legs independent. The reusable workflow declares the two
-# language analyses as SEPARATE top-level jobs (no matrix), so neither
-# leg can cancel the other and each keeps its own evidence artifact.
-check("B10-independent-codeql-legs",
-      "analyze_go:" in cq and "analyze_actions:" in cq)
-
-# B12: no in-progress cancellation
-check("B12-no-cancel-in-progress", "cancel-in-progress: false" in bd)
-
-# B13: manual dispatch present
-check("B13-dispatch", "workflow_dispatch:" in bd)
-
-# bootstrap step in every evidence-producing job
-check("A-bootstrap-platform+collector", bd.count("Bootstrap CI log directories (guaranteed evidence)") >= 5,
-      f"found {bd.count('Bootstrap CI log directories (guaranteed evidence)')} in build.yml")
-check("A-bootstrap-codeql-analyze", cq.count("Bootstrap CI log directories (guaranteed evidence)") >= 2)
-check("A-bootstrap-script-exists", open("scripts/ci/bootstrap-logs.sh").read().startswith("#!/usr/bin/env bash"))
-check("A-bootstrap-ps1-exists", "New-Item -ItemType Directory -Force -Path $logDir" in open("scripts/ci/Bootstrap-Logs.ps1").read())
-
-# artifact identity: run_attempt in every log-part name
-# run 46255704023: the preflight log part no longer exists (the hosted
-# preflight job was removed by task order)
-for name in ["windows-logs-part-attempt${{ github.run_attempt }}",
-             "linux-logs-part-attempt${{ github.run_attempt }}"]:
-    check("identity-" + name.split("-")[0], name in bd, name)
-check("identity-codeql-go", "codeql-logs-part-go-attempt${{ github.run_attempt }}" in cq)
-check("identity-codeql-actions", "codeql-logs-part-actions-attempt${{ github.run_attempt }}" in cq)
-
-# upload the directory, not a brittle glob
-check("upload-dir-not-glob", "          path: ci-logs\n" in bd and "          path: ci-logs\n" in cq,
-      "log-part uploads must use path: ci-logs (directory form)")
-
-# emergency fallback path present
-check("fallback-report-step", "emergency-report.sh" in bd and "emergency-report.sh" in cq)
-check("fallback-script-exists", open("scripts/ci/emergency-report.sh").read().startswith("#!/usr/bin/env bash"))
-
-# fail-closed after upload (build.yml: the dedicated final-verdict
-# gate fails closed; codeql.yml keeps its own "Fail closed after the
-# report upload attempt" step for the standalone collect job)
-check("fail-closed", "Fail closed unless every required gate succeeded" in bd)
-
-# manifest ↔ artifact name agreement (build.yml): the jq manifest
-# builds each artifact name via --arg from RUN_ATTEMPT, and the download
-# steps use the same attempt-suffixed names — both spellings must exist.
-# run-42376176493: the manifest is written by the pure-Go tool
-# scripts/ci/write-manifest (artifact names derived from RUN_ATTEMPT
-# inside the writer); the download steps must keep using the same
-# attempt-suffixed artifact names.
-check("manifest-agreement",
-      'name: windows-logs-part-attempt${{ github.run_attempt }}' in bd
-      and 'bin/ci-tools/write-manifest --profile caller --out ci-parts/manifest.json' in bd)
-check("manifest-writer-source-agreement",
-      "-logs-part-attempt%s" in open("scripts/ci/write-manifest/main.go").read()
-      and "codeql-logs-part-go-attempt%s" in open("scripts/ci/write-manifest/main.go").read())
-
-# least privilege (run 43612608237 architecture): build.yml must NOT
-# call the codeql workflow at all (no reusable call, no broadened
-# permissions for it anywhere in the build DAG), and the standalone
-# codeql.yml must keep its workflow-level default at contents: read with
-# the analysis jobs narrowed to actions: read.
-check("no-reusable-codeql-call", "uses: $/.github/workflows/codeql.yml" not in bd
-      and "workflow_call:" not in cq)
-sec = re.search(r"^permissions:\n  contents: (\S+)", cq, re.M)
-check("codeql-workflow-least-privilege", sec is not None and sec.group(1) == "read")
-check("least-privilege-nested-analyze",
-      re.search(r"analyze_go:\n(?:.*\n)*?      actions: read", cq) is not None
-      and re.search(r"analyze_actions:\n(?:.*\n)*?      actions: read", cq) is not None,
-      "nested CodeQL analysis jobs must remain actions: read")
-
-# E. ubuntu-26.04 on every Linux job; no ubuntu-latest; no 24.04
-u2604 = len(re.findall(r"runs-on: ubuntu-26\.04", bd)) + len(re.findall(r"runs-on: ubuntu-26\.04", cq))
-check("E-ubuntu-2604-count>=5", u2604 >= 5, f"explicit ubuntu-26.04 labels: {u2604}")
-check("E-no-ubuntu-latest",
-      re.search(r"runs-on:\s*ubuntu-latest", bd) is None and re.search(r"runs-on:\s*ubuntu-latest", cq) is None,
-      "runs-on: ubuntu-latest must not appear (comments mentioning it are fine)")
-check("E-no-24.04", "ubuntu-24.04" not in bd and "ubuntu-24.04" not in cq)
-
-# never classify skipped as missing: collector has the classification states
-col = open("internal/cilog/collect.go").read()
-check("G-never-started-classification", "NEVER_STARTED (conclusion: skipped)" in col)
-check("G-recovered-from-api", "RECOVERED_FROM_API" in col)
-check("G-in-progress-classification", "IN_PROGRESS_AT_SNAPSHOT" in col)
-check("G-api-unavailable-classification", "API_LOG_UNAVAILABLE" in col)
-check("G-gates-not-reached", "GatesNotReached" in col and "GATES NOT REACHED" in col)
-gt = open("internal/cilog/gate.go").read()
-check("G-blocked-gate-state", "GateBlocked" in gt)
-
-# cleanup pattern covers attempt-suffixed names
-check("cleanup-covers-attempt", 'test("-logs-part(-attempt[0-9]+)?$")' in bd)
-
-# trigger scope: push main + PR main + dispatch
-check("trigger-push-main", "branches: [main]" in bd)
-check("trigger-pr-main", re.search(r"pull_request:\s*\n\s*branches: \[main\]", bd) is not None)
-
-fails = [c for c in checks if not c[2] if False]  # placeholder, replaced below
-fails = [c for c in checks if not c[1]]
-for name, ok, detail in checks:
-    print(("OK  " if ok else "BAD ") + name + ("  " + detail if (not ok and detail) else ""))
-print(f"DAG-CHECKS-FAILED={len(fails)}")
-sys.exit(0)
-PY
+# ---------- B7-B13: workflow DAG structure assertions (pure Go) ------------
+# run-50205916930 conversion: the 130-line python heredoc became the
+# wfassert dag-structure subcommand (scripts/ci/wfassert/main.go) with
+# the same assertions in the same order and the same OK/BAD output
+# contract, so the fixture reports identical PASS/FAIL lines.
+"$TOOLS_BIN/wfassert" dag-structure "$BD" "$CQ" > "$T/dag.txt" 2>&1
 dag_failed=$(grep -c "^BAD " "$T/dag.txt" || true)
 if [ "$dag_failed" -eq 0 ]; then
   report PASS "B7-13" "workflow DAG/static structure fixtures ($(grep -c '^OK ' "$T/dag.txt") assertions)"
@@ -546,36 +440,47 @@ fi
   "$TOOLS_BIN/write-manifest" --profile caller --out "$T/m1/manifest.json" >writer.out 2>&1
   echo $? > writer.rc
 )
+# (run-50205916930 conversion: the PYCHK python assertions became
+# jsonfield reads plus native bash file checks — same contract,
+# including the hostile-ref exact value, the four platform rows in the
+# writer's fixed order, the independent-CodeQL marker, the four
+# download rows (iOS/preflight stay retired), atomic rename with no
+# .manifest- temp leftovers and the diagnostics sidecar.)
+man="$T/m1/manifest.json"
+downloads_ok=1
+if [ -f "$man" ]; then
+  for i in 0 1 2 3; do
+    o="$(jf --path downloads.$i.outcome < "$man")"
+    a="$(jf --path downloads.$i.artifact < "$man")"
+    case "$o" in success|skipped) ;; *) downloads_ok=0 ;; esac
+    case "$a" in *codeql*) downloads_ok=0 ;; esac
+  done
+else
+  downloads_ok=0
+fi
 if [ "$(cat "$T/writer.rc")" = 0 ] \
-   && python3 - "$T" <<'PYCHK'
-import json, sys, os
-t = sys.argv[1]
-doc = json.load(open(os.path.join(t, "m1/manifest.json")))
-assert doc["ref"] == 'refs/heads/release/v1.0"weird\\κυρία}', doc["ref"]
-assert doc["event"] == "workflow_dispatch"
-assert doc["start_time_utc"] == ""
-results = {j["name"]: j["result"] for j in doc["jobs"]}
-assert results == {"build-windows": "skipped", "build-linux": "failure",
-                   "build-macos": "success", "build-android": "skipped"}, results
-required = {j["name"]: j["required"] for j in doc["jobs"]}
-assert required == {"build-windows": True, "build-linux": True,
-                    "build-macos": True, "build-android": True}, required
-# run 43612608237: CodeQL is an independent workflow — the caller manifest
-# records that fact without declaring CodeQL evidence rows.
-assert doc.get("codeql", {}).get("job") == "independent-workflow", doc.get("codeql")
-assert doc["codeql"]["result"] == "NOT_APPLICABLE"
-outs = {d["artifact"]: d["outcome"] for d in doc["downloads"]}
-# Run 45347124889: the iOS log part was removed with the iOS build;
-# run 46255704023: the preflight log part was removed with the hosted
-# preflight job; the downloads list carries the four product platforms.
-assert len(outs) == 4 and all(v in ("success", "skipped") for v in outs.values())
-assert not any("codeql" in a for a in outs)
-assert os.path.getsize(os.path.join(t, "m1/manifest.json")) > 0
-assert not [f for f in os.listdir(os.path.join(t, "m1")) if f.startswith(".manifest-")], "temp file left behind"
-assert os.path.exists(os.path.join(t, "m1/manifest-diagnostics.txt"))
-print("H31-OK")
-PYCHK
-then
+   && [ "$downloads_ok" = 1 ] \
+   && [ "$(jf --key ref < "$man")" = 'refs/heads/release/v1.0"weird\κυρία}' ] \
+   && [ "$(jf --key event < "$man")" = "workflow_dispatch" ] \
+   && [ "$(jf --key start_time_utc < "$man")" = "" ] \
+   && [ "$(jf --path jobs.0.name < "$man")" = "build-windows" ] \
+   && [ "$(jf --path jobs.0.result < "$man")" = "skipped" ] \
+   && [ "$(jf --path jobs.0.required < "$man")" = "true" ] \
+   && [ "$(jf --path jobs.1.name < "$man")" = "build-linux" ] \
+   && [ "$(jf --path jobs.1.result < "$man")" = "failure" ] \
+   && [ "$(jf --path jobs.1.required < "$man")" = "true" ] \
+   && [ "$(jf --path jobs.2.name < "$man")" = "build-macos" ] \
+   && [ "$(jf --path jobs.2.result < "$man")" = "success" ] \
+   && [ "$(jf --path jobs.2.required < "$man")" = "true" ] \
+   && [ "$(jf --path jobs.3.name < "$man")" = "build-android" ] \
+   && [ "$(jf --path jobs.3.result < "$man")" = "skipped" ] \
+   && [ "$(jf --path jobs.3.required < "$man")" = "true" ] \
+   && [ "$(jf --path codeql.job < "$man")" = "independent-workflow" ] \
+   && [ "$(jf --path codeql.result < "$man")" = "NOT_APPLICABLE" ] \
+   && [ "$(jf --len downloads < "$man")" = "4" ] \
+   && [ -s "$man" ] \
+   && ! ls -A "$T/m1" | grep -q '^\.manifest-' \
+   && [ -f "$T/m1/manifest-diagnostics.txt" ]; then
   report PASS "H30" "manifest writer: hostile ref (quotes/backslash/Unicode/slashes), empty optional, four product platform job conclusions (iOS removed by run 45347124889; preflight removed by run 46255704023), independent-CodeQL marker, atomic rename, no temp leftovers, diagnostics written"
 else
   report FAIL "H30" "manifest writer fixture failed"
@@ -599,23 +504,25 @@ fi
       DOWNLOAD_WINDOWS=success DOWNLOAD_LINUX=success \
       DOWNLOAD_MACOS=success DOWNLOAD_ANDROID=success \
       "$TOOLS_BIN/write-manifest" --profile caller --out "$T/m3/manifest.json" >m3.out 2>&1; echo $? > m3.rc
-  # Verify the recorded conclusions (run 45678113841 contract) while the
-  # subshell is still active; the outer condition stays heredoc-free.
-  python3 - "$T" > m3verify.out 2>&1 <<'PYM3'
-import json, sys, os
-doc = json.load(open(os.path.join(sys.argv[1], "m3/manifest.json")))
-jobs = {j["name"]: j for j in doc["jobs"]}
-assert jobs["build-macos"]["result"] == "abandoned", jobs["build-macos"]
-assert "result_raw" not in jobs["build-macos"], "a known conclusion must not carry result_raw"
-# run 46255704023: the preflight job no longer exists; the garbage-conclusion
-# classification is pinned on the windows row instead.
-wf_job = jobs["build-windows"]
-assert wf_job["result"] == "failure" and wf_job["result_raw"] == "green", wf_job
-assert "conclusion-vocabulary contract" in wf_job["result_note"], wf_job
-assert os.path.getsize(os.path.join(sys.argv[1], "m3/manifest.json")) > 0
-print("M3-OK")
-PYM3
-  echo $? > m3verify.rc
+# Verify the recorded conclusions (run 45678113841 contract) while the
+# subshell is still active; the outer condition stays heredoc-free.
+# (run-50205916930 conversion: PYM3 python -> jsonfield reads.)
+man3="$T/m3/manifest.json"
+m3verify=0
+if [ -f "$man3" ] \
+   && [ "$(jf --path jobs.2.result < "$man3")" = "abandoned" ] \
+   && [ "$(jf --path jobs.2.result_raw --default ABSENT < "$man3")" = "ABSENT" ] \
+   && [ "$(jf --path jobs.0.result < "$man3")" = "failure" ] \
+   && [ "$(jf --path jobs.0.result_raw < "$man3")" = "green" ] \
+   && [ "$(jf --path jobs.0.result_note --default ABSENT < "$man3")" != "ABSENT" ] \
+   && jf --path jobs.0.result_note < "$man3" | grep -q "conclusion-vocabulary contract" \
+   && [ -s "$man3" ]; then
+  echo "M3-OK" > m3verify.out
+else
+  m3verify=1
+  echo "M3-VERIFY-FAILED" > m3verify.out
+fi
+echo "$m3verify" > m3verify.rc
   # bad SHA -> rc 2 (a repository input defect, not GitHub vocabulary)
   RUN_ID=1 RUN_ATTEMPT=1 COMMIT_SHA=not-a-sha REF=refs/heads/main EVENT=push REPO=r/x \
   RUNNER_OS_LABEL=Linux STARTED_AT='' RESULT_WINDOWS=success \
@@ -635,62 +542,26 @@ fi
 
 # ---------- H33: manifest env parity (run 45455106994 repair) --------------
 # The writer and the workflow must demand EXACTLY the same RESULT_*/DOWNLOAD_*
-# env names, in BOTH directions. The run-45347124889 update removed the iOS
-# job's env rows from build.yml but left RESULT_IOS/DOWNLOAD_IOS required by
-# write-manifest.py; every hosted run then failed closed inside the manifest
-# step ("required environment variable RESULT_IOS is empty or unset"), the
-# manifest never existed, and collect-logs went red with the
-# run-42376176493 signature while every local suite stayed green because
-# THIS fixture file still exported the iOS names. This parity pin makes the
-# desync class structurally impossible: adding/removing a platform now
-# requires touching both sides at once or this fixture fails.
+# env names, in BOTH directions (see the long contract comment above — kept
+# verbatim). run-50205916930 conversion: the PYH33 python heredoc was a
+# byte-for-byte duplicate of the already-existing pure-Go
+# `wfassert manifest-env-parity` subcommand, so the fixture now executes
+# that tool directly (the python was retired, not re-expressed).
 (
   cd "$T" || exit 3
-  python3 - "$REPO_ROOT" > h33.txt 2>&1 <<'PYH33'
-import re, sys
-
-root = sys.argv[1]
-wf = open(root + "/.github/workflows/build.yml", encoding="utf-8").read()
-after_name = wf.split("Write run manifest", 1)[1]
-env_block = after_name.split("env:", 1)[1].split("\n        run:", 1)[0]
-wf_results = sorted(re.findall(r"^\s+(RESULT_[A-Z0-9_]+):", env_block, re.M))
-wf_downloads = sorted(re.findall(r"^\s+(DOWNLOAD_[A-Z0-9_]+):", env_block, re.M))
-wm = open(root + "/scripts/ci/write-manifest/main.go", encoding="utf-8").read()
-
-
-def tuple_names(name):
-    m = re.search(r"requiredCaller[A-Za-z]*\s*=\s*\[\]string\{" if False else name + r"\s*=\s*\[\]string\{([^}]*)\}", wm, re.S)
-    assert m, name + " slice not found in write-manifest/main.go"
-    return sorted(re.findall(r'"([A-Z0-9_]+)"', m.group(1)))
-
-
-py_results = tuple_names("requiredCallerResults")
-py_downloads = tuple_names("requiredCallerDownloads")
-assert wf_results == py_results, ("build.yml RESULT_* vs writer tuple", wf_results, py_results)
-assert wf_downloads == py_downloads, ("build.yml DOWNLOAD_* vs writer tuple", wf_downloads, py_downloads)
-everywhere = "".join(wf_results + py_results + wf_downloads + py_downloads)
-assert "IOS" not in everywhere, "iOS env names must stay retired (run-45347124889)"
-print("H33-OK")
-PYH33
+  "$TOOLS_BIN/wfassert" manifest-env-parity "$REPO_ROOT/$BD" "$REPO_ROOT/scripts/ci/write-manifest/main.go" > h33.txt 2>&1
   echo $? > h33.rc
 )
-if [ "$(cat "$T/h33.rc")" = 0 ] && grep -q "H33-OK" "$T/h33.txt"; then
+if [ "$(cat "$T/h33.rc")" = 0 ]; then
   report PASS "H33" "manifest env parity: build.yml manifest-step env and write-manifest/main.go required slices list EXACTLY the same RESULT_*/DOWNLOAD_* names in both directions (iOS stays retired)"
 else
-  report FAIL "H33" "manifest env parity fixture failed: $(cat "$T/h33.txt" 2>/dev/null | tail -3)"
+  report FAIL "H33" "manifest env parity fixture failed: $(tail -3 "$T/h33.txt" 2>/dev/null)"
 fi
 
 # ---------- H35: codeql profile END-TO-END (run 46121470699 repair) -------
-# The codeql manifest profile had never been EXECUTED by any fixture: a
-# Python tuple leaked into the serialized job rows ("result": ["success",
-# "", ""]), schema validation failed closed, the manifest never landed and
-# both hosted runs (46033044805, 46121470699) went red with the
-# run-42376176493 signature while every local suite stayed green. This
-# fixture executes the writer with a simulated hosted env so the class is
-# structurally impossible again: (1) both analyze jobs "success" must give
-# rc=0, aggregate success and PLAIN-STRING job results; (2) an
-# "abandoned" conclusion must still produce a manifest with the
-# result=failure classification and the aggregate flipped to failure.
+# (run-50205916930 conversion: PYH35 python -> jsonfield reads; the
+# aggregate/conclusion checks are order-independent exactly like the
+# python `next(j for j ...)` lookup.)
 (
   cd "$T" || exit 3
   env RUN_ID=46121470699 RUN_ATTEMPT=1 \
@@ -705,22 +576,36 @@ fi
       STARTED_AT='' RESULT_ANALYZE_GO=abandoned RESULT_ANALYZE_ACTIONS=success \
       "$TOOLS_BIN/write-manifest" --profile codeql --out "$T/c2/manifest.json" >c2.out 2>&1
   echo $? > c2.rc
-  python3 - > h35.txt 2>&1 <<'PYH35'
-import json
-ok = open("c1/manifest.json", encoding="ascii")
-d1 = json.load(ok)
-assert d1["codeql"]["result"] == "success", d1["codeql"]
-for job in d1["jobs"]:
-    assert isinstance(job["result"], str) and job["result"] == "success", job
-d2 = json.load(open("c2/manifest.json", encoding="ascii"))
-# "abandoned" is a KNOWN conclusion (run-45678113841 vocabulary): recorded
-# verbatim, aggregate flips to failure because it is not success.
-assert d2["codeql"]["result"] == "failure", d2["codeql"]
-go_row = next(j for j in d2["jobs"] if j["name"] == "analyze (go)")
-assert go_row["result"] == "abandoned" and "result_raw" not in go_row, go_row
-print("H35-OK")
-PYH35
-  echo $? > h35.rc
+  man1="c1/manifest.json"
+  man2="c2/manifest.json"
+  h35=0
+  if [ -f "$man1" ] && [ -f "$man2" ]; then
+    [ "$(jf --len jobs < "$man1")" = "2" ] || h35=1
+    for i in 0 1; do
+      [ "$(jf --path jobs.$i.result < "$man1")" = "success" ] || h35=1
+    done
+    [ "$(jf --path codeql.result < "$man1")" = "success" ] || h35=1
+    go_res=""; go_raw="ABSENT"
+    for i in 0 1; do
+      if [ "$(jf --path jobs.$i.name < "$man2")" = "analyze (go)" ]; then
+        go_res="$(jf --path jobs.$i.result < "$man2")"
+        go_raw="$(jf --path jobs.$i.result_raw --default ABSENT < "$man2")"
+      else
+        [ "$(jf --path jobs.$i.result < "$man2")" = "success" ] || h35=1
+      fi
+    done
+    [ "$go_res" = "abandoned" ] || h35=1
+    [ "$go_raw" = "ABSENT" ] || h35=1
+    [ "$(jf --path codeql.result < "$man2")" = "failure" ] || h35=1
+  else
+    h35=1
+  fi
+  if [ "$h35" = 0 ]; then
+    echo "H35-OK" > h35.txt
+  else
+    echo "H35-VERIFY-FAILED" > h35.txt
+  fi
+  echo "$h35" > h35.rc
 )
 if [ "$(cat "$T/c1.rc")" = 0 ] && [ "$(cat "$T/c2.rc")" = 0 ] \
    && [ "$(cat "$T/h35.rc")" = 0 ] && grep -q "H35-OK" "$T/h35.txt"; then

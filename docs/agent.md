@@ -112,13 +112,21 @@ go build -trimpath -tags goffi_static -o bin/sheytan-music-visualizer ./cmd/shey
 go test -race -tags goffi_static ./internal/...  # race detector on concurrent cores
 ```
 
-The `-tags goffi_static` build tag selects goffi's static dlopen path
-for the wgpu renderer's FFI stubs — required on the CI-canonical Linux
-profile (CGO_ENABLED=1) because the Go internal linker rejects the
-mixed relocations (`goffi_dlopen` SDYNIMPORT vs CGO). The packaged
-build scripts apply it on Linux and Windows; the Wails shell additionally
-builds with `purego,sheytan_nogpu` (its source files are guarded by
-those tags; the CPU-renderer profile never claims GPU execution).
+The GoGPU renderer is linked into EVERY build (the `sheytan_nogpu`
+unlinked profile was removed by the run-50205916930 repair). Two
+verified link profiles remain: the CGO verification lane uses
+`-tags goffi_static,purego` — goffi_static selects goffi's static
+dlopen path, required under CGO_ENABLED=1 because the Go internal
+linker rejects the mixed relocations (`goffi_dlopen` SDYNIMPORT vs
+CGO), and purego keeps Wails' runtime-dlopen webview binding (no
+gtk4/webkitgtk -dev packages at build time). The PRODUCT shell builds
+CGO_ENABLED=0 with `-tags purego,nofakecgo`: goffi and
+ebitengine/purego both ship internal/fakecgo and cannot link into one
+CGO_ENABLED=0 binary (go-webgpu/goffi#22), so nofakecgo reuses purego's
+cgo runtime (contract pinned by internal/render/cgoruntime_provider.go)
+and goffi's dynamic loader stays active — hardware GPU backends compile
+in AND load drivers at runtime, always reporting honestly (hardware →
+software → CPU fallback).
 
 Or run the packaged script that does all of the above with full capture:
 

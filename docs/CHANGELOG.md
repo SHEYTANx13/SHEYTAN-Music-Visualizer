@@ -1,3 +1,62 @@
+## 2026-12-18 (run 50205916930 repair) — sheytan_nogpu REMOVED: the full GoGPU stack links into every build; three hosted gates repaired; pure-Go fixture completion (NEXT-002)
+
+- **`sheytan_nogpu` is gone repo-wide** (30 files): `gpu_unlinked.go` deleted;
+  `internal/render/gpu.go` + its six GPU test files are unconditional;
+  `cmd/app-wails` + `internal/transport/wails/app.go` guarded by `purego` only.
+  The GoGPU renderer (`gogpu/wgpu v0.35.12`, hardware priority Vulkan → Metal →
+  DX12 → GL, pure-Go software backend, honest CPU fallback) is now COMPILED AND
+  LINKED into every shipped profile.
+- **Link-profile resolution (the reason `sheytan_nogpu` existed)**: goffi and
+  ebitengine/purego both ship `internal/fakecgo` and cannot link into one
+  CGO_ENABLED=0 binary (`duplicated definition of symbol _cgo_init`,
+  go-webgpu/goffi#22 — reproduced). The upstream `-tags nofakecgo` resolution
+  drops goffi's copy and reuses purego's cgo runtime. New canonical profiles,
+  all verified on go1.27.5 linux/amd64:
+  - PRODUCT builds: `CGO_ENABLED=0 go build -tags "purego,nofakecgo" ./cmd/app-wails`
+    — goffi's dynamic loader stays ACTIVE, so hardware backends can load real
+    drivers at runtime (Vulkan/DX12/Metal/GLES).
+  - CGO verification lanes: `-tags "goffi_static,purego"` (the dynamic goffi
+    path fails inside CGO binaries with "unhandled relocation ... (SDYNIMPORT)"
+    — re-reproduced; goffi_static disables dlopen upstream (ErrStaticBuild), so
+    those lanes fall back honestly to software/CPU at runtime).
+  - `internal/render/cgoruntime_provider.go` (NEW) pins the nofakecgo
+    provider contract for every test binary that links the renderer;
+    `ebitengine/purego v0.11.3` promoted indirect → direct in go.mod.
+- **go-mod-tidy-verify (both OSes)**: the committed go.mod carried a stale
+  `go.yaml.in/yaml/v3 v3.0.6 // indirect` with zero importers; `go mod tidy`
+  applied, `go mod tidy -diff` clean, `go mod verify` all modules verified.
+- **govulncheck (build-linux)**: ran tagless/CGO-mixed into wails v3.1.0's
+  `linux_cgo.go` ("could not import C (no metadata for C)" + fakecgo pointer
+  conversions). Now `CGO_ENABLED=0 govulncheck -tags "purego,nofakecgo" ./...`
+  against the real production graph — exit 0, **No vulnerabilities found**.
+- **package-status-record (build-windows)**: dependent-skip repair — when the
+  package ZIP is missing/empty because an upstream gate failed, the gate
+  records SKIPPED with the dependency reason instead of surfacing a second
+  independent-looking failure beneath go-mod-tidy-verify (run 50205916930's
+  exact shape). Fail-closed writer behavior for partial evidence unchanged.
+- **NEXT-002 COMPLETE**: the six python heredocs in
+  `scripts/ci/tests/test-ci-plumbing.sh` became pure-Go tool calls —
+  `jsonfield --len` (new mode + tests) for the manifest/result JSON checks,
+  `wfassert dag-structure` (NEW subcommand + tests, 36 assertions, same
+  order/OK-BAD contract) for the B7-B13 DAG set, and the H33 parity block now
+  executes the already-existing `wfassert manifest-env-parity`. `grep -c
+  python3` = 0; the archtest zero-python gate widened to `scripts/ci/tests/`.
+- **Exec bits (NEXT-003, owner item)**: all 32 tracked `.sh` files restored
+  to mode 100755 in the delivered tree; the owner still lands them with
+  `git add --chmod=+x` in their push commit.
+- Docs: AGENTS.md commands re-verified for both profiles; agent.md,
+  architecture.md, roadmap.md, DEPENDENCIES.md, readme.md updated in place;
+  delve launch configs re-tagged. History entries above are preserved.
+- Verified: gofmt clean; vet rc=0 (CGO lane); 61-package suite 0 FAIL on
+  `CGO_ENABLED=0 -tags "purego,nofakecgo"` INCLUDING the real WGSL pipeline
+  tests (`TestGPUPipelineRenderReadbackVerify`, `TestPaletteReachesGPUShader`
+  — adapter → device → WGSL → render → submit → readback on the pure-Go
+  software backend, reported as `software`, never hardware); race clean on
+  touched packages; all fixture suites green; windows/amd64 + darwin/arm64
+  cross-compiles OK; govulncheck exit 0. Android full-app cross-compile fails
+  in upstream `ebitengine/oto/v3` (`oboe.Play` undefined) — proven identical
+  on the base commit, pre-existing and unrelated (recorded as a NEXT item).
+
 ## 2026-12-18 (run 50138503001/50138503162 repair) — hosted-gate repair + pure-Go completion
 
 - build.yml + codeql.yml: the collect jobs build their own host binaries

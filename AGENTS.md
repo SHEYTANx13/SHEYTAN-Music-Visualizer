@@ -9,11 +9,11 @@ fast surface; the prompt defines the current mission.
 ```bash
 gofmt -l .                                   # no files listed
 go mod tidy -diff && go mod verify           # clean
-go build -tags "goffi_static,purego,sheytan_nogpu" ./...   # packages compile
-go vet -tags "goffi_static,purego,sheytan_nogpu" ./...     # clean
-go test -tags "goffi_static,purego,sheytan_nogpu" -count=1 ./...   # full suite
-go test -race -tags "goffi_static,purego,sheytan_nogpu" ./internal/...  # concurrency
-CGO_ENABLED=0 go build -tags "purego,sheytan_nogpu" -o bin/app-wails ./cmd/app-wails
+CGO_ENABLED=1 go build -tags "goffi_static,purego" ./...   # CGO lane compiles
+CGO_ENABLED=1 go vet -tags "goffi_static,purego" ./...     # clean
+CGO_ENABLED=0 go test -tags "purego,nofakecgo" -count=1 ./...      # full suite (pure-Go full-GPU profile)
+CGO_ENABLED=1 go test -race -tags "goffi_static,purego" ./internal/...  # concurrency
+CGO_ENABLED=0 go build -tags "purego,nofakecgo" -o bin/app-wails ./cmd/app-wails  # product shell (full GPU)
 go test ./internal/archtest/                 # architecture boundary gate
 go test ./scripts/ci/... ./scripts/assets/... # pure-Go CI tooling packages
 bash scripts/ci/tests/test-workflow-ci-tools-contract.sh  # build-vs-invoke contract

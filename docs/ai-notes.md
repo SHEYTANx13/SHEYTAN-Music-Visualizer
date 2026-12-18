@@ -1,3 +1,36 @@
+## 2026-12-18 (run 50205916930 repair) — session record
+
+Root causes found and fixed (all reproduced locally on go1.27.5
+linux/amd64, 2 cores, no GTK dev packages, no pwsh, no GPU hardware):
+(1) `go mod tidy -diff` on the committed tree dropped the stale
+`go.yaml.in/yaml/v3` indirect (zero importers after the run-50138503001
+tool migration) — the tagless tidy gate therefore failed on BOTH OSes;
+(2) govulncheck ran without the production tags, pulled wails
+v3.1.0's `linux_cgo.go`/`webkit_linux.go` in without cgo metadata
+("could not import C") and with mismatched fakecgo window types — the
+pure-Go production graph (`CGO_ENABLED=0 -tags "purego,nofakecgo"`)
+analyzes clean, exit 0, no known vulnerabilities;
+(3) package-status-record failed beneath go-mod-tidy-verify because the
+writer ran against a never-produced package ZIP — dependent-skip repair;
+(4) THE BIG ONE: `sheytan_nogpu` removal forced the fakecgo conflict into
+the open — goffi vs ebitengine/purego `_cgo_init` duplicate definitions
+under CGO_ENABLED=0 (reproduced), resolved with upstream goffi
+`-tags nofakecgo` (purego supplies the single cgo runtime;
+`internal/render/cgoruntime_provider.go` extends the contract to test
+binaries), plus the SDYNIMPORT relocation defect that keeps
+`goffi_static` mandatory on CGO_ENABLED=1 lanes (re-reproduced with
+`-linkmode external` — it does NOT rescue the build). Link matrix
+proven: CGO_ENABLED=0 purego,nofakecgo = full GPU + live dlopen;
+CGO_ENABLED=1 goffi_static,purego = compiles, software-only GPU at
+runtime (honest); CGO_ENABLED=1 purego dynamic = link failure.
+Fixture completion: jsonfield gained `--len`; wfassert gained
+`dag-structure` (36 assertions, exact python-fixture parity, tested
+against the real workflows); test-ci-plumbing.sh is interpreter-free
+(grep -c python3 == 0) and the archtest zero-python gate now covers
+scripts/ci/tests/. Android full-app cross-compile fails in upstream
+oto/v3 oboe driver — verified identical on the base commit (pre-existing,
+unrelated; NEXT item).
+
 ## 2026-12-18 (run 50138503001/50138503162 repair) — session record (run 50138503001/50138503162 repair)
 
 Root causes found and fixed (all reproduced locally on go1.27.5

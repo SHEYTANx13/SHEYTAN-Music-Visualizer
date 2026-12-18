@@ -201,15 +201,24 @@
   - `github.com/wailsapp/wails/v3 v3.1.0` — the product
     web-technology desktop shell (`cmd/app-wails`,
     `internal/transport/wails`, `frontend/wails/dist`). Built in
-    the cgo-free purego profile with the `sheytan_nogpu` tag (the
-    gogpu fakecgo stack and Wails' purego fakecgo cannot link into
-    one binary); that profile renders through the honest CPU
-    renderer. Linux runtime requires GTK4 + WebKitGTK 6.0 (dlopen;
-    installed by the build lane since run 46121470729).
-  - `github.com/gogpu/wgpu v0.34.15` (pinned, unchanged) — the native
-    GPU renderer behind `internal/render`; `v0.35.2` exists upstream
-    and was deliberately NOT adopted (no blind upgrades; the pinned
-    uniform contract is test-locked).
+    the cgo-free `purego,nofakecgo` profile (run-50205916930 repair:
+    goffi and purego both ship internal/fakecgo and cannot link into
+    one CGO_ENABLED=0 binary — go-webgpu/goffi#22 — so `-tags
+    nofakecgo` drops goffi's copy and reuses purego's cgo runtime,
+    keeping goffi's dynamic loader active). The full GoGPU stack is
+    linked with hardware priority (Vulkan → Metal → DX12 → GL) and an
+    honest software/CPU fallback; the `sheytan_nogpu` unlinked profile
+    no longer exists. Linux runtime requires GTK4 + WebKitGTK 6.0
+    (dlopen; installed by the build lane since run 46121470729).
+  - `github.com/ebitengine/purego v0.11.3` (indirect → DIRECT, run
+    50205916930 repair) — Wails' cgo-free dlopen runtime AND the
+    cgo-runtime provider the goffi FFI stack reuses under
+    `-tags nofakecgo` (`internal/render/cgoruntime_provider.go` pins
+    that contract for every binary that links the renderer).
+  - `github.com/gogpu/wgpu v0.35.12` (pinned) — the native GPU
+    renderer behind `internal/render`; linked into EVERY build since
+    the run-50205916930 repair. No blind upgrades; the pinned uniform
+    contract is test-locked.
 - License: xz is BSD-3-Clause (upstream LICENSE, unchanged by the
   patch upgrade); setup-uv is MIT.
 - Rollback: revert the two file changes

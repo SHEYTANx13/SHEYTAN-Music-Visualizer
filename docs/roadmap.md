@@ -10,6 +10,22 @@ Status vocabulary (only these): `PLANNED`, `IN PROGRESS`, `DELIVERED`,
 `BLOCKED`, `DEFERRED`. A feature is `DELIVERED` only when code, tests
 and/or CI prove it.
 
+Session record — run 50205916930 repair (2026-12-18): `sheytan_nogpu`
+REMOVED; the full GoGPU renderer (hardware priority Vulkan → Metal →
+DX12 → GL, pure-Go software backend, honest CPU fallback) now links
+into EVERY build via the proven `purego,nofakecgo` (product) and
+`goffi_static,purego` (CGO verification) profiles. go-mod-tidy-verify
+(stale yaml indirect), govulncheck (now exit 0 against the real
+production graph) and package-status-record (dependent-skip) repaired;
+NEXT-002 (pure-Go fixture completion) COMPLETE — `scripts/ci/tests/`
+is interpreter-free and the archtest gate covers it. The GPU WGSL
+pipeline (Radial Spectrum; adapter → device → shader → render →
+readback) executes and is verified on the pure-Go software backend in
+headless CI (`TestGPUPipelineRenderReadbackVerify`,
+`TestPaletteReachesGPUShader` — reported as `software`, never
+hardware). WGSL coverage for the remaining seven visualizer modes and
+the Mesh compositor stays the next renderer workstream (see NEXT-4).
+
 ---
 
 ## Session record — run 50138503001/50138503162 repair (2026-12-18): hosted gates root-caused, pure-Go migration COMPLETE
@@ -28,8 +44,9 @@ remain; the archtest python gate is zero-exception for .py files and
 every CI-load-bearing surface. The 600-line file-size budget + allowlist
 was removed by explicit task order; the toolkit and DAG gates stay.
 Remaining known items: the Mesh workspace feature and interactive
-Diagnostics verification (NEXT-4, unchanged scope) and the
-test-ci-plumbing.sh heredoc remainder (NEXT-002 of the repair note).
+Diagnostics verification (NEXT-4, unchanged scope; the test-ci-plumbing
+heredoc remainder — the old NEXT-002 — was completed by the
+run-50205916930 repair).
 
 ## Session record — run 48156893106 (2026-12-17): fullscreen DELIVERED (was an open roadmap item)
 
@@ -61,7 +78,8 @@ restrained. Black dominates; red is the accent. Identity tokens live in
 - **Presentation shell** owns the desktop UI only — never the media
   renderer or export-frame renderer. The product desktop shell is the
   Wails v3 web shell (`internal/transport/wails`, `cmd/app-wails`,
-  purego + `sheytan_nogpu` profile), consuming the same toolkit-free
+  purego profile; full GoGPU stack linked since the run-50205916930
+  repair), consuming the same toolkit-free
   core contracts. Fyne and Go-Gui are retired and kept out by the
   enforced `scripts/ci/check-no-fyne.sh` gate (run 44462492262
   migration; go-gui retirement run-46033044814).

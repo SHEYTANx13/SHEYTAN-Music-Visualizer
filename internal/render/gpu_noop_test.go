@@ -1,5 +1,3 @@
-//go:build !sheytan_nogpu
-
 package render
 
 // gpu_noop_test.go — deterministic proof of the full GPU pipeline:

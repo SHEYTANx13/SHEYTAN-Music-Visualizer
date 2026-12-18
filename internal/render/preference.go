@@ -1,8 +1,9 @@
 package render
 
 // preference.go — profile-neutral renderer preference contract.
-// Extracted from gpu.go so both the linked-GPU profile and the
-// sheytan_nogpu profile share the same preference vocabulary.
+// Extracted from gpu.go so every linked profile (hardware GPU
+// selection, explicit software selection, CPU fallback) shares the
+// same preference vocabulary.
 
 import (
 	"fmt"

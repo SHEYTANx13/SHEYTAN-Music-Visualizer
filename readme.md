@@ -16,7 +16,8 @@ machine. No account, no telemetry, no bundled codec binaries.
 > with ONE product desktop shell and ONE renderer subsystem behind a
 > contract:
 > - **Wails v3 web shell** (`cmd/app-wails`, `wailsapp/wails/v3 v3.1.0`,
->   purego profile + `sheytan_nogpu` build tag) — THE production desktop
+>   purego profile; full GoGPU stack linked, hardware priority with
+>   honest CPU/software fallback) — THE production desktop
 >   shell: one webview window over the embedded shared frontend (vanilla
 >   ES modules + per-element stylesheets, responsive wide/compact
 >   presentations), the validated `/api` facade, native-dialog

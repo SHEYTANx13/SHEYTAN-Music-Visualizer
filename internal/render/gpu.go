@@ -1,5 +1,3 @@
-//go:build !sheytan_nogpu
-
 package render
 
 // gpu.go — the Go-controlled WGPU renderer. The Radial Spectrum mode

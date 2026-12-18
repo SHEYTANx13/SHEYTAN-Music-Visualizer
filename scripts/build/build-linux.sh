@@ -33,21 +33,29 @@
 #     recorded as SKIPPED, never as passed.
 #   - The script exits non-zero if any required gate failed.
 #
-# Build tag note (run-50138503001 repair): the tag set is the PRODUCTION
-# shell profile "goffi_static,purego,sheytan_nogpu" — the exact set the
-# app-wails product build (build-wails-shell below) and the canonical
-# AGENTS.md suite lane use. Two reasons, both verified on this run:
-#   1. goffi_static selects goffi's static dlopen path, REQUIRED for the
-#      wgpu (github.com/go-webgpu/goffi) link inside a CGO binary (see
-#      docs/ai-notes.md).
-#   2. Wails v3.1.0 gates its linux webview binding on `purego`:
-#      without it, `linux && cgo` selects the pkg-config-linked binding
-#      that demands gtk4/webkitgtk-6.0 -dev packages at BUILD time —
-#      absent on hosted runners (they install only the runtime libs) —
-#      so every goffi_static-only gate failed with "Package 'gtk4',
-#      required by 'virtual:world', not found". With purego the
-#      runtime-dlopen binding the product actually ships is compiled
-#      and tested instead.
+# Build tag note (run-50205916930 repair, sheytan_nogpu removed): the
+# GoGPU renderer is linked into EVERY build now, so the lanes carry two
+# verified profiles instead of one tag set:
+#   - CGO verification lane (suite/vet/race, runner CGO_ENABLED=1):
+#     "goffi_static,purego". goffi_static selects goffi's static dlopen
+#     path, REQUIRED inside a CGO binary (the dynamic goffi path fails
+#     to link there with "unhandled relocation ... (SDYNIMPORT)",
+#     reproduced on the run 50205916930 repair host); purego keeps Wails
+#     v3.1.0's runtime-dlopen webview binding so no gtk4/webkitgtk-6.0
+#     -dev packages are needed at build time. In this profile goffi's
+#     dynamic loading is disabled upstream (ErrStaticBuild), so the
+#     hardware backends compile in but load no drivers — the renderer
+#     falls back to the pure-Go software backend / CPU honestly.
+#   - Product shell profile (build-wails-shell below):
+#     CGO_ENABLED=0 go build -tags "purego,nofakecgo". goffi and
+#     ebitengine/purego both ship internal/fakecgo and cannot link
+#     together under CGO_ENABLED=0 ("duplicated definition of symbol
+#     _cgo_init", go-webgpu/goffi#22); the upstream -tags nofakecgo
+#     resolution drops goffi's copy and reuses purego's cgo runtime
+#     (internal/render/cgoruntime_provider.go pins the contract for
+#     test binaries). THIS profile keeps goffi's dynamic loader active,
+#     so the packaged desktop binary can actually load Vulkan/DX12/
+#     Metal/GLES drivers at runtime with hardware priority.
 
 # Justifications (shellcheck):
 #   SC2086: unquoted $GO_TAGS splitting is the documented argv contract
@@ -123,10 +131,10 @@ note "Product:  SHEYTAN Music Visualizer (SHEYTAN™, licensor Parsaetak)"
 note "Mode:     $MODE"
 note "Host:     $(uname -srm)"
 note "Started:  $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-note "Build tag: goffi_static,purego,sheytan_nogpu (production Wails shell profile + wgpu link compatibility)"
+note "Build tags: goffi_static,purego (CGO verification lane) | purego,nofakecgo (CGO_ENABLED=0 product shell, full GPU)"
 note "=============================================================="
 
-GO_TAGS="-tags goffi_static,purego,sheytan_nogpu"
+GO_TAGS="-tags goffi_static,purego"
 
 # Missing-prerequisite honesty (docs/agent.md §4 vocabulary): without the Go
 # toolchain NOTHING in this script can be verified. Dependent gates are
@@ -265,7 +273,7 @@ if [ "$MODE" = "desktop" ]; then
   # web shell (cmd/app-wails); the Go-Gui shell was removed. It builds
   # under the SAME canonical tags plus the purego web-shell profile.
   GUI_EXE_OK=0
-  if CI_TOOL_CONTEXT="gate:build-wails-shell" ci_capture "$JOB" build-wails-shell go build -trimpath $GO_TAGS -tags "purego,sheytan_nogpu" "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/app-wails ./cmd/app-wails; then
+  if CI_TOOL_CONTEXT="gate:build-wails-shell (CGO_ENABLED=0 pure-Go full-GPU product profile)" ci_capture "$JOB" build-wails-shell env CGO_ENABLED=0 go build -trimpath -tags "purego,nofakecgo" "${LDFLAGS[@]+"${LDFLAGS[@]}"}" -o bin/app-wails ./cmd/app-wails; then
     GUI_EXE_OK=1
   else
     fail_gate build-wails-shell
@@ -1033,7 +1041,7 @@ CI_TOOL_CONTEXT="gate:go-test-race" ci_capture "$JOB" go-test-race go test -race
 
   # govulncheck when available
   if command -v govulncheck >/dev/null 2>&1; then
-    CI_TOOL_CONTEXT="gate:govulncheck" ci_capture "$JOB" govulncheck govulncheck ./... ||
+    CI_TOOL_CONTEXT="gate:govulncheck (CGO_ENABLED=0 pure-Go production graph)" ci_capture "$JOB" govulncheck env CGO_ENABLED=0 govulncheck -tags "purego,nofakecgo" ./... ||
       fail_gate govulncheck
   else
     skip_gate govulncheck "govulncheck not installed on this host"

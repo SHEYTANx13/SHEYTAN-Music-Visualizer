@@ -14,6 +14,11 @@
 //	jsonfield --path streams.0.codec_name [--default ""]
 //	    Navigate a dot-delimited path (numeric segments index arrays);
 //	    print the leaf as a string, or --default when absent.
+//	jsonfield --len jobs
+//	    Print the number of elements of the ARRAY (or object) at the
+//	    dot-delimited path as a decimal integer; 0 when the path is
+//	    absent or the value is not a collection (run-50205916930
+//	    fixture conversion: replaces the python len(...) checks).
 //
 // Exit codes: 0 on success; 2 on malformed JSON, a usage error or a
 // missing --key/--bool. Malformed input fails loudly (exit 2, stderr
@@ -37,13 +42,14 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	key := fs.String("key", "", "object key whose string value is printed")
 	boolKey := fs.String("bool", "", "object key whose boolean value is printed true/false")
 	path := fs.String("path", "", "dot-delimited path (numeric segments index arrays) whose leaf value is printed")
+	lenPath := fs.String("len", "", "dot-delimited path whose ARRAY/OBJECT element count is printed")
 	def := fs.String("default", "", "value printed when --key/--path is absent")
 	if err := fs.Parse(argv); err != nil {
-		fmt.Fprintln(stderr, "usage: jsonfield --key NAME [--default D] | --bool NAME | --path a.b.0 [--default D] < doc.json")
+		fmt.Fprintln(stderr, "usage: jsonfield --key NAME [--default D] | --bool NAME | --path a.b.0 [--default D] | --len a.b < doc.json")
 		return 2
 	}
 	modes := 0
-	for _, v := range []*string{key, boolKey, path} {
+	for _, v := range []*string{key, boolKey, path, lenPath} {
 		if *v != "" {
 			modes++
 		}
@@ -69,6 +75,22 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 		fmt.Fprintf(stdout, "%t\n", v)
+		return 0
+	}
+	if *lenPath != "" {
+		v, ok := navigate(doc, strings.Split(*lenPath, "."))
+		if !ok {
+			fmt.Fprintln(stdout, "0")
+			return 0
+		}
+		switch t := v.(type) {
+		case []any:
+			fmt.Fprintf(stdout, "%d\n", len(t))
+		case map[string]any:
+			fmt.Fprintf(stdout, "%d\n", len(t))
+		default:
+			fmt.Fprintln(stdout, "0")
+		}
 		return 0
 	}
 	if *path != "" {

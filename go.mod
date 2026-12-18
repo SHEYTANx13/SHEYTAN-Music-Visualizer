@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/ebitengine/oto/v3 v3.5.1
+	github.com/ebitengine/purego v0.11.3
 	github.com/go-audio/audio v1.0.0
 	github.com/go-audio/wav v1.1.0
 	github.com/gogpu/gputypes v0.9.3
@@ -23,7 +24,6 @@ require (
 
 require (
 	github.com/coder/websocket v1.8.16 // indirect
-	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-audio/riff v1.0.0 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-webgpu/goffi v0.6.10 // indirect
@@ -33,7 +33,6 @@ require (
 	github.com/gogpu/naga v0.22.9 // indirect
 	github.com/jfreymuth/pulse v0.1.3 // indirect
 	github.com/tphakala/simd v1.19.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/exp/shiny v0.0.0-20261216152054-b7a3c825e62f // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

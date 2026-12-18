@@ -475,17 +475,20 @@ if ($rc -eq 0) { Write-Output "shell resource gate: OK" } else { Fail-Gate "buil
 
 $rc = Capture-Step -Job $job -Step "build-wails-shell" -ToolContext "gate:build-wails-shell" -GoTags -Command {
     $bi = "github.com/SHEYTANx13/SHEYTAN-Music-Visualizer/internal/buildinfo"
-    # RUN 46121470729 repair: every cmd/app-wails source file is guarded
-    # by "purego && sheytan_nogpu" (upstream Wails buildguard + the
-    # CPU-renderer profile). The generic lane tag set (goffi_static)
-    # alone excludes ALL files of the package, so this explicit
-    # ./cmd/app-wails build failed hosted with "build constraints
-    # exclude all Go files" and the whole Windows staging/zip/verify
-    # chain failed closed behind it. The shell build appends its own
-    # canonical tag set AFTER $goTags; Go flag parsing makes the LAST
-    # -tags win, mirroring the hosted-green Linux lane
-    # (build-linux.sh build-wails-shell) exactly.
-    $args_ = @("build", "-trimpath") + $goTags + @("-tags", "purego,sheytan_nogpu")
+    # RUN 46121470729 repair, updated by the run-50205916930 repair
+    # (sheytan_nogpu removed): cmd/app-wails is guarded by purego only
+    # (upstream Wails buildguard). The generic lane tag set
+    # (goffi_static) alone still excludes ALL files of the package on
+    # this CGO lane, so this explicit ./cmd/app-wails build appends its
+    # own canonical tag set AFTER $goTags; Go flag parsing makes the
+    # LAST -tags win. "purego,nofakecgo" is the pure-Go full-GPU
+    # product profile: goffi and ebitengine/purego both ship
+    # internal/fakecgo and cannot link together under CGO_ENABLED=0
+    # ("duplicated definition of symbol _cgo_init", go-webgpu/goffi#22);
+    # -tags nofakecgo drops goffi's copy and reuses purego's cgo
+    # runtime, keeping goffi's dynamic loader (hardware GPU) active
+    # (internal/render/cgoruntime_provider.go pins the contract).
+    $args_ = @("build", "-trimpath") + $goTags + @("-tags", "purego,nofakecgo")
     $ld = @("-H=windowsgui")
     # GUI SUBSYSTEM (run 42598929646 defect H): launching the product
     # shell never attaches a command window; validate-pe-gui below
@@ -1582,6 +1585,17 @@ $goWriter = Get-Command go -ErrorAction SilentlyContinue
 if ($null -eq $goWriter) {
     Write-Output "ERROR: go not found on PATH — ci-logs/package-status-windows.json cannot be written; failing closed (never fabricate a status record)"
     Fail-Gate "package-status-record"
+}
+elseif (-not $zipExists) {
+    # RUN 50205916930 repair: go-mod-tidy-verify failed earlier in this
+    # lane, so the package ZIP was never produced and the status writer
+    # then failed against missing persisted evidence — surfacing as a
+    # SECOND, independent-looking gate failure beneath the root cause.
+    # The dependent-gate contract ("dependent gates are recorded as
+    # SKIPPED, never as passed") applies: without the package there is
+    # no status record to derive, so this gate records its dependency
+    # honestly instead of masking the root cause.
+    Skip-Gate "package-status-record" "package ZIP missing or empty (upstream package gate failed); no status record can be derived from persisted evidence"
 }
 else {
     $statusArgs = @(

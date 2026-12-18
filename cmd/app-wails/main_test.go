@@ -1,4 +1,4 @@
-//go:build purego && sheytan_nogpu
+//go:build purego
 
 package main
 
