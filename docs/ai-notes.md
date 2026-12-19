@@ -1,3 +1,32 @@
+## 2026-12-19 (run 50245688224 repair + Stage 2 slice) — session record
+
+Base: live HEAD faf47d2 (the owner landed the run-50205916930 diff;
+its NEXT-001 is COMPLETE but the push dropped the 32 .sh exec bits —
+restored again this run). Three root causes, all reproduced before
+fixing: (1) package-status-record exited 2 because the py->Go port left
+the legacy script-path element inside $statusArgs — Go flag parsing
+stops at the first non-flag argument, all seven required flags went
+unparsed; build-windows.ps1 now passes flags only and the writer
+rejects positionals loudly (test-covered). (2) CodeQL flagged
+zipinspect/main.go:107 (CWE-22): the custom name guard was not
+CodeQL-recognized and extract joined f.Name into os.OpenFile — name
+layer hardened (NUL/drive/ADS/".."/reserved/non-regular rejections) +
+resolved-path containment (Abs + HasPrefix) + regression vectors.
+(3) Android CGO_ENABLED=0: oto/v3 oboe cgo bindings broke the
+pure-Go cross-compile — playback split behind !android||cgo vs
+android&&!cgo with the typed ErrAudioOutputUnavailableWithoutCGO and
+honest SilentOutput fallback; acceptance build exits 0. Stage 2 slice:
+internal/timeline (immutable seek timeline: DSP frames + beat phase +
+sections + .lrc/.srt cues + DNA; deterministic SampleAt/FramesIn) and
+internal/modulation (gate->AGC->envelope->curve chain + validated
+matrix -> shared RenderFrameUniforms), plus the archtest
+TestCoreDataFlowChain DAG gate. Full ladder green on the final tree:
+gofmt clean, tidy -diff rc=0, vet rc=0, 62-package suites 0 FAIL on
+both lanes, -race clean on all six touched packages, 6/6 build matrix
+(product/CGO/CLI/windows/darwin/android), govulncheck v1.9.0 exit 0,
+real h264 export ffprobe-verified (30 frames / 1.000 s, software
+backend labeled honestly), fixture suites green, 32/32 exec bits.
+
 ## 2026-12-18 (run 50205916930 repair) — session record
 
 Root causes found and fixed (all reproduced locally on go1.27.5

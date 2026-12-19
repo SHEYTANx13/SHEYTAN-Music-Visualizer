@@ -1,3 +1,19 @@
+## 2026-12-19 (run 50245688224 repair) — package-status-record "required flag empty" signature class closed
+
+The run-50245688224 build-windows failure was NOT a new gate contract:
+the run-48156893106 py->Go port left the legacy script-path element
+inside the PowerShell caller's $statusArgs array. Go's flag package
+stops parsing at the first non-flag argument, so write-package-status
+saw zero flags and exited 2 with seven "required flag --X is empty or
+unset" lines (reproduced). build-windows.ps1 now passes FLAGS ONLY and
+the writer rejects positional arguments with a named contract error;
+the signature carries a hint rule in internal/cilog/hints.go
+("flags-only-invocation-required-remove-legacy-positional-from-caller-args")
+and regression tests cover both directions (positional rejected;
+flags-only invocation writes the record, exit 0). The same class in
+ANY Go CI tool is diagnosable from the consolidated report without
+re-deriving the mechanism.
+
 ## 2026-12-18 (run 50138503001/50138503162 repair) — collector rc=2 signature class closed
 
 The run-50138503001 `collector_rc=2; build rc=0` + manifest-missing

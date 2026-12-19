@@ -5,11 +5,14 @@
 //   - Pure-Go tooling: no Python artifacts and no retired-toolkit
 //     imports anywhere in the repo (Fyne, the retired go-gui shell,
 //     Qt, Electron/Node build files).
-//   - Dependency DAG: core packages (audio, dsp, songdna, visualizer,
-//     render, export, fullscreen, mediatools, ghreq, studio, mvplan,
-//     worldassets, project) NEVER import the Wails transport or the
-//     wails/v3 library — the desktop shell imports the core, never the
-//     reverse.
+//   - Dependency DAG: core packages (audio, dsp, songdna, timeline,
+//     modulation, visualizer, render, export, fullscreen, mediatools,
+//     ghreq, studio, mvplan, worldassets, project) NEVER import the
+//     Wails transport or the wails/v3 library — the desktop shell
+//     imports the core, never the reverse. The Stage-2 data-flow chain
+//     audio -> dsp -> songdna -> timeline -> modulation ->
+//     render/visualizer -> export is additionally enforced acyclic by
+//     TestCoreDataFlowChain.
 //   - Pure-Go completion (run-50138503001): zero .py files and zero
 //     python invocations in every CI-load-bearing script surface —
 //     no exceptions anywhere.
@@ -50,6 +53,8 @@ var corePackages = []string{
 	"internal/audio",
 	"internal/dsp",
 	"internal/songdna",
+	"internal/timeline",
+	"internal/modulation",
 	"internal/visualizer",
 	"internal/render",
 	"internal/export",

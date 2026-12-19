@@ -31,7 +31,9 @@ exit codes): use the prebuilt host binaries under `bin/ci-tools/`.
   Enforced by `internal/archtest/arch_boundaries_test.go` plus
   `scripts/ci/check-no-fyne.sh`.
 - Go core never imports `internal/transport/wails` or `wails/v3`
-  (same arch gate).
+  (same arch gate). The data-flow chain audio -> dsp -> songdna ->
+  timeline -> modulation -> render/visualizer -> export is enforced
+  acyclic by `TestCoreDataFlowChain`.
 - Honest CPU vs GPU: software/noop adapters are never labeled hardware
   GPUs; detection ≠ execution ≠ verification.
 - One-EXE Windows contract: the consumer package carries only

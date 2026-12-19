@@ -402,6 +402,20 @@ func run(argv []string) int {
 		fmt.Fprintln(os.Stderr, "usage: write-package-status --platform OS --package PATH --package-file NAME --app-dir DIR --log-dir DIR --out PATH --commit-verified true|false")
 		return 2
 	}
+	// RUN 50245688224 hardening: Go's flag package stops parsing at the
+	// first non-flag argument, which silently unparsed every --flag when
+	// the Windows caller carried the legacy python-era script-path
+	// element inside its argument array (the reproduced
+	// package-status-record failure: seven "required flag ... is empty
+	// or unset" lines, exit 2). This writer accepts FLAGS ONLY; a
+	// positional argument is a caller contract error and must be named
+	// loudly instead of surfacing as unrelated missing-flag noise.
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr,
+			"write-package-status: unexpected positional argument(s) %q -- this tool accepts flags only; remove any legacy script-path element from the caller's argument array\n",
+			fs.Args())
+		return 2
+	}
 	missing := false
 	for name, val := range map[string]string{
 		"platform": *platform, "package": *pkg, "package-file": *pkgFile,

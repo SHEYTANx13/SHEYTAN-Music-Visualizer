@@ -588,7 +588,11 @@ func (t *Transport) Clock() ClockInfo {
 	defer t.mu.Unlock()
 	t.confirmLocked()
 	state := t.state
-	_, real := t.out.(*OtoOutput)
+	// DeviceReal asks the output itself whether it drives a real device:
+	// the same-package marker interface keeps this honest across the
+	// build-tag split (the android no-cgo stub lane never reports a real
+	// device) without naming the OtoOutput concrete type (run 50245688224).
+	_, real := t.out.(interface{ realDevice() bool })
 	return ClockInfo{
 		Position:   framesToDuration(t.rawPositionLocked() / BytesPerFrame),
 		Total:      framesToDuration(int64(t.total / BytesPerFrame)),

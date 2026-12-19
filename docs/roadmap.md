@@ -26,6 +26,25 @@ headless CI (`TestGPUPipelineRenderReadbackVerify`,
 hardware). WGSL coverage for the remaining seven visualizer modes and
 the Mesh compositor stays the next renderer workstream (see NEXT-4).
 
+Session record — run 50245688224 repair + Stage 2 slice (2026-12-19):
+package-status-record ROOT CAUSE fixed (the py->Go port left a legacy
+positional inside the Windows caller's argument array — Go flag parsing
+stops at it; flags-only contract restored and hardened); CodeQL CWE-22
+zip-slip repaired in scripts/ci/zipinspect (name-layer hardening +
+resolved-path containment, regression vectors from the alert); the
+android no-cgo playback split removed the last pure-Go android
+cross-compile blocker (oto oboe requires cgo; typed
+ErrAudioOutputUnavailableWithoutCGO + honest silent fallback). Stage 2
+clean-structure slice DELIVERED: internal/timeline (immutable
+deterministic seek timeline with pre-computed DSP/beat-phase/cue data
+for instant seeking and clip-scoped batch export) and
+internal/modulation (pure-Go conditioner chain + Modulation Matrix
+producing the shared RenderFrameUniforms contract for GPU and CPU).
+The WGSL pipeline expansion for the remaining seven visualizer modes
+and the Mesh compositor stays the next renderer workstream (NEXT-4);
+wire-up of timeline/modulation into studio/export/render consumers is
+the next integration slice.
+
 ---
 
 ## Session record — run 50138503001/50138503162 repair (2026-12-18): hosted gates root-caused, pure-Go migration COMPLETE

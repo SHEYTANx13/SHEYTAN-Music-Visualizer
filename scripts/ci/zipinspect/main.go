@@ -29,31 +29,56 @@ import (
 	"strings"
 )
 
-// safeEntry reports whether an entry name is safe to extract: no
-// absolute paths, no ".." path segments, no backslash separators, no
-// empty name, no Windows reserved device names.
-func safeEntry(name string) error {
+// safeEntry validates an archive entry name FAIL-CLOSED before any
+// path join or filesystem call (run 50245688224, CodeQL CWE-22
+// zip-slip remediation) and returns the cleaned name. Rejections:
+//   - empty name;
+//   - NUL bytes (filesystem-safe by construction, never legitimate);
+//   - backslash separators (Windows path separators and UNC escapes);
+//   - leading "/" (absolute archive paths);
+//   - ANY ":" (Windows drive prefixes such as "C:" and NTFS alternate
+//     data streams — a colon is never legitimate in a package entry);
+//   - ANY ".." (belt: strings.Contains over the raw name);
+//   - ".." path segments after ToSlash normalization (braces: segment
+//     check) and Windows reserved device names (CON, NUL, COM1...).
+//
+// The belt-and-braces ".." substring rejection is intentional
+// fail-closed over-rejection: these archives are the repository's own
+// packaging products, and a name like "a..b.txt" is never worth an
+// extraction attempt. Callers must additionally verify resolved-path
+// containment (filepath.Abs + HasPrefix) so the guard is recognized
+// end-to-end by static security analysis, not only at the name layer.
+func safeEntry(name string) (string, error) {
 	if name == "" {
-		return fmt.Errorf("empty entry name")
+		return "", fmt.Errorf("empty entry name")
+	}
+	if strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("NUL byte in entry name %q", name)
 	}
 	if strings.Contains(name, "\\") {
-		return fmt.Errorf("backslash separator in entry name %q", name)
+		return "", fmt.Errorf("backslash separator in entry name %q", name)
 	}
 	if strings.HasPrefix(name, "/") {
-		return fmt.Errorf("absolute path in entry name %q", name)
+		return "", fmt.Errorf("absolute path in entry name %q", name)
 	}
-	for _, seg := range strings.Split(name, "/") {
+	if strings.Contains(name, ":") {
+		return "", fmt.Errorf("drive prefix or stream separator in entry name %q", name)
+	}
+	if strings.Contains(name, "..") {
+		return "", fmt.Errorf("path traversal in entry name %q", name)
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(name), "/") {
 		switch seg {
 		case "", ".":
 			continue
 		case "..":
-			return fmt.Errorf("path traversal in entry name %q", name)
+			return "", fmt.Errorf("path traversal in entry name %q", name)
 		}
 		if isWindowsReserved(seg) {
-			return fmt.Errorf("reserved device name in entry name %q", name)
+			return "", fmt.Errorf("reserved device name in entry name %q", name)
 		}
 	}
-	return nil
+	return name, nil
 }
 
 func isWindowsReserved(seg string) bool {
@@ -104,20 +129,49 @@ func run(argv []string, stdout io.Writer) int {
 			fmt.Fprintf(os.Stderr, "zipinspect: cannot create dest dir: %v\n", err)
 			return 2
 		}
+		// RUN 50245688224 (CodeQL CWE-22 zip-slip): the containment base
+		// is resolved ONCE from the destination directory; every entry
+		// target is validated at the NAME layer (safeEntry) before any
+		// join, then verified to resolve INSIDE that base after the join.
+		absBase, err := filepath.Abs(dest)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "zipinspect: cannot resolve dest dir: %v\n", err)
+			return 2
+		}
+		sep := string(os.PathSeparator)
 		for _, f := range zr.File {
-			if err := safeEntry(f.Name); err != nil {
-				fmt.Fprintf(os.Stderr, "zipinspect: unsafe entry rejected: %v\n", err)
+			// Name-layer validation happens BEFORE any path join or
+			// filesystem call for this entry.
+			cleanName, serr := safeEntry(f.Name)
+			if serr != nil {
+				fmt.Fprintf(os.Stderr, "zipinspect: unsafe entry rejected: %v\n", serr)
 				return 2
 			}
 			if f.FileInfo().IsDir() {
 				continue
+			}
+			if mode := f.FileInfo().Mode(); !mode.IsRegular() {
+				// Symlinks/devices in zip entries are flagged by mode
+				// bits; refusing them here mirrors the internal/mediatools
+				// extraction discipline (never materialize special types).
+				fmt.Fprintf(os.Stderr, "zipinspect: non-regular entry rejected: %q (mode %v)\n", f.Name, mode)
+				return 2
+			}
+			target := filepath.Join(absBase, filepath.FromSlash(cleanName))
+			absTarget, aerr := filepath.Abs(target)
+			if aerr != nil {
+				fmt.Fprintf(os.Stderr, "zipinspect: cannot resolve target for %q: %v\n", f.Name, aerr)
+				return 2
+			}
+			if !strings.HasPrefix(absTarget, absBase+sep) {
+				fmt.Fprintf(os.Stderr, "zipinspect: containment violation for entry %q (resolved %q is outside %q)\n", f.Name, absTarget, absBase)
+				return 2
 			}
 			src, err := f.Open()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "zipinspect: cannot open entry %q: %v\n", f.Name, err)
 				return 2
 			}
-			target := filepath.Join(dest, filepath.FromSlash(f.Name))
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				src.Close()
 				fmt.Fprintf(os.Stderr, "zipinspect: cannot create parent dirs for %q: %v\n", f.Name, err)

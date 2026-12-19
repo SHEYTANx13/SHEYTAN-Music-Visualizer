@@ -2,6 +2,13 @@
 // process, a single player per active track, play/pause/stop/seek,
 // volume, and a buffering-aware playhead clock.
 //
+// The real Oto speaker driver is build-tag split (run 50245688224):
+// output_oto.go carries full oto/v3 playback under !android || cgo
+// (Windows, Linux, macOS and NDK Android), while output_oto_nocgo.go
+// provides the honest android && !cgo stub returning
+// ErrAudioOutputUnavailableWithoutCGO so CGO_ENABLED=0 android
+// cross-compiles link and every other subsystem stays functional.
+//
 // Clock honesty: the playhead is derived from samples actually handed
 // to the output minus the device-buffered remainder (Oto
 // Player.BufferedSize), never from wall-clock time since play started.
@@ -15,8 +22,6 @@ import (
 	"io"
 	"sync"
 	"time"
-
-	"github.com/ebitengine/oto/v3"
 )
 
 // Canonical playback format matches the audio package's canonical PCM.
@@ -28,6 +33,16 @@ const (
 
 // ErrClosed is returned after the transport is closed.
 var ErrClosed = fmt.Errorf("playback: transport closed")
+
+// ErrAudioOutputUnavailableWithoutCGO is returned by NewOtoOutput on
+// GOOS=android builds compiled with CGO_ENABLED=0 (the pure-Go
+// cross-compile lane): ebitengine/oto/v3 drives Android audio through
+// the cgo oboe bindings, so real speaker playback is unavailable
+// without cgo. Decoding, DSP, Song DNA, rendering and export stay
+// fully functional; the studio records this reason and runs the
+// SilentOutput transport (run 50245688224 / NEXT-002 repair).
+var ErrAudioOutputUnavailableWithoutCGO = fmt.Errorf(
+	"playback: speaker output unavailable on android with CGO_ENABLED=0 (oto/v3 oboe driver requires cgo); silent transport active")
 
 // Output abstracts the audio device so transports can be tested
 // without hardware.
@@ -51,40 +66,6 @@ type Player interface {
 	Err() error
 	Close() error
 }
-
-// OtoOutput is the real Oto device output. One context per process;
-// the context lives as long as the process (oto forbids closing and
-// recreating contexts), so Close is a no-op that only suspends.
-type OtoOutput struct {
-	ctx *oto.Context
-}
-
-// NewOtoOutput creates the process-wide Oto context at the canonical
-// rate. It fails honestly when no audio device is available.
-func NewOtoOutput() (*OtoOutput, error) {
-	op := &oto.NewContextOptions{}
-	op.SampleRate = SampleRate
-	op.ChannelCount = Channels
-	op.Format = oto.FormatFloat32LE
-	ctx, ready, err := oto.NewContext(op)
-	if err != nil {
-		return nil, fmt.Errorf("playback: oto context: %w", err)
-	}
-	<-ready
-	// oto v3 reports asynchronous device setup failures through
-	// ctx.Err() after the ready channel closes (e.g. both PulseAudio
-	// and ALSA unavailable). Without this check a device-less
-	// machine got a "real" output that silently played nothing while
-	// the UI reported DeviceReal=true — the documented silent
-	// fallback was defeated (run 43541087097 repair).
-	if aerr := ctx.Err(); aerr != nil {
-		return nil, fmt.Errorf("playback: no audio device: %w", aerr)
-	}
-	return &OtoOutput{ctx: ctx}, nil
-}
-
-func (o *OtoOutput) NewPlayer(r io.Reader) Player { return o.ctx.NewPlayer(r) }
-func (o *OtoOutput) Close() error                 { return o.ctx.Suspend() }
 
 // SilentOutput is a deviceless output used when no audio device is
 // available: the transport still runs (for visualizer preview timing

@@ -46,6 +46,13 @@ var hintRules = []hintRule{
 		match: regexp.MustCompile(`(?i)run didn't build any of it|could not process any of it`),
 		hint:  "codeql-saw-no-compile-actions-check-build-cache-prewarming",
 	},
+	// write-package-status parsed a legacy positional argument, so Go's
+	// flag package stopped at it and every required flag stayed unparsed
+	// (run 50245688224, build-windows package-status-record; reproduced).
+	{
+		match: regexp.MustCompile(`required flag --[a-z-]+ is empty or unset`),
+		hint:  "flags-only-invocation-required-remove-legacy-positional-from-caller-args",
+	},
 }
 
 // hintFor returns the known-root-cause next action for a diagnostic

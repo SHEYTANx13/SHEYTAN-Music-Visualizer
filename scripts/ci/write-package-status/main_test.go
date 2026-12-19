@@ -9,6 +9,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,5 +174,74 @@ func TestRunFlagContract(t *testing.T) {
 		"--package-file", "f", "--app-dir", "a", "--log-dir", "l", "--out", "o.json",
 		"--commit-verified", "maybe"}); got != 2 {
 		t.Fatalf("bad --commit-verified must exit 2, got %d", got)
+	}
+}
+
+// TestRejectsPositionalArguments is the run-50245688224 regression test:
+// Go's flag package stops parsing at the first non-flag argument, so the
+// legacy python-era script-path element the Windows caller carried made
+// every required flag unparsed (exit 2, "required flag ... is empty or
+// unset" x7) and failed package-status-record on every run that produced
+// the ZIP. The writer must NAME the positional loudly instead.
+func TestRejectsPositionalArguments(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldErr := os.Stderr
+	os.Stderr = w
+	rc := run([]string{
+		"scripts/ci/write-package-status", // the reproduced legacy positional
+		"--platform", "windows-x64",
+		"--package", "dist/x.zip",
+		"--package-file", "dist/SHEYTAN-Music-Visualizer-windows-x64.zip",
+		"--app-dir", "app", "--log-dir", "ci-logs",
+		"--out", filepath.Join(t.TempDir(), "status.json"),
+		"--commit-verified", "true",
+	})
+	os.Stderr = oldErr
+	w.Close()
+	var buf bytes.Buffer
+	_, _ = io.Copy(&buf, r)
+	r.Close()
+	if rc != 2 {
+		t.Fatalf("positional argument must exit 2, got %d", rc)
+	}
+	if !strings.Contains(buf.String(), "unexpected positional argument") {
+		t.Fatalf("stderr must name the positional contract error, got: %s", buf.String())
+	}
+}
+
+// TestFlagsOnlyInvocationSucceeds proves the exact caller contract of
+// build-windows.ps1 / build-linux.sh after the run-50245688224 repair:
+// a FLAGS-ONLY invocation parses every required flag and writes the
+// record (UNAVAILABLE against missing evidence — the honest fold — but
+// exit 0, because a written record is the gate's success criterion).
+func TestFlagsOnlyInvocationSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	logDir := filepath.Join(dir, "ci-logs")
+	out := filepath.Join(dir, "package-status-windows.json")
+	rc := run([]string{
+		"--platform", "windows-x64",
+		"--package", filepath.Join(dir, "missing.zip"),
+		"--package-file", "dist/SHEYTAN-Music-Visualizer-windows-x64.zip",
+		"--app-dir", "SHEYTAN-Music-Visualizer-windows-x64",
+		"--log-dir", logDir,
+		"--out", out,
+		"--commit-expected", "faf47d2824274e474c992690d9d3b3beef5fd5ee",
+		"--commit-observed", "not-observed",
+		"--commit-verified", "false",
+		"--commit-source", "test",
+		"--commit-reason", "",
+	})
+	if rc != 0 {
+		t.Fatalf("flags-only invocation must exit 0, got %d", rc)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("record must be written: %v", err)
+	}
+	if !strings.Contains(string(data), `"package_status": "UNAVAILABLE"`) {
+		t.Fatalf("missing evidence must fold to UNAVAILABLE, got: %s", data)
 	}
 }

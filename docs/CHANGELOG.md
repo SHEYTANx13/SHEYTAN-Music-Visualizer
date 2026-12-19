@@ -1,3 +1,61 @@
+## 2026-12-19 (run 50245688224 repair + Stage 2 slice) — package-status-record ROOT CAUSE, CodeQL zip-slip hardening, android no-cgo playback split, `internal/timeline` + `internal/modulation`
+
+- **package-status-record (build-windows) root cause FIXED** (reproduced
+  locally, exit 2 with seven "required flag ... is empty or unset" lines):
+  the run-48156893106 pure-Go port (commit 5df586c) changed the invocation
+  from `python3 <script.py> --flags` to `write-package-status.exe --flags`
+  but left the legacy script-path element inside `$statusArgs` as the FIRST
+  argument. Go's flag package stops parsing at the first non-flag
+  argument, so every required flag stayed unparsed and the writer exited 2
+  on every run that actually produced the ZIP (the bash caller in
+  build-linux.sh never carried the positional, which is why build-linux
+  stayed green while build-windows failed). `build-windows.ps1` now passes
+  FLAGS ONLY; the writer itself rejects unexpected positional arguments
+  with a named contract error (regression-tested both ways).
+- **CodeQL CWE-22 zip-slip (`scripts/ci/zipinspect/main.go`)**: the extract
+  path validated entry names with a custom guard only and joined `f.Name`
+  straight into `os.OpenFile`. The name layer now rejects NUL bytes,
+  Windows drive prefixes / ADS colons, any ".." substring plus the
+  ToSlash segment check, and non-regular (symlink/device) entries; the
+  extract path additionally resolves `absBase` once and verifies
+  `strings.HasPrefix(absTarget, absBase+os.PathSeparator)` for EVERY
+  entry before a byte is written (the CodeQL-recognized containment
+  pattern). Regression vectors: `../sneaky-file`, `..\sneaky-file`,
+  `/etc/passwd`, `C:\evil`, `dir/../../escape` all fail closed with
+  nothing materialized outside the destination.
+- **Android `CGO_ENABLED=0` cross-compile FIXED (NEXT-002 of the
+  run-50205916930 ledger)**: upstream oto/v3 v3.5.1 drives Android audio
+  through the cgo oboe bindings, so the unconditional oto import broke
+  `CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -tags
+  "purego,nofakecgo" ./cmd/app-wails` (`oboe.Play/Suspend/Resume
+  undefined` — reproduced). The speaker driver is now build-tag split:
+  `output_oto.go` (`!android || cgo`) keeps REAL oto/v3 playback on
+  Windows/Linux/macOS/NDK Android; `output_oto_nocgo.go` (`android &&
+  !cgo`) returns the typed `playback.ErrAudioOutputUnavailableWithoutCGO`
+  and the studio falls back to SilentOutput with the honest reason.
+  `Transport.Clock` detects real-device output through a same-package
+  marker instead of the concrete type. Decoding, DSP, Song DNA,
+  rendering and export stay fully functional on the pure-Go android
+  lane; the exact acceptance command now exits 0.
+- **Stage 2 clean-structure slice delivered**: NEW `internal/timeline`
+  (immutable per-track `TrackTimeline`: pre-computed DSP frames +
+  hop-grid beat phase + structural sections + parsed .lrc/.srt cues +
+  Song DNA; deterministic `SampleAt`, `FramesIn` clip slicing for
+  multi-aspect batch exports without re-decoding audio) and NEW
+  `internal/modulation` (Noise Gate -> AGC -> asymmetric envelope ->
+  response curve chain, validated Modulation Matrix routing the nine
+  audio sources to the five visual targets, one typed
+  `RenderFrameUniforms` contract shared identically by GPU and CPU).
+  `internal/archtest` gains `TestCoreDataFlowChain` enforcing the
+  audio -> dsp -> songdna -> timeline -> modulation ->
+  render/visualizer -> export DAG (no pipeline inversion, documented
+  same-stage/forward exceptions only).
+- **Exec bits restored (again)**: the faf47d2 push landed without the
+  requested `git add --chmod=+x`, so all 32 tracked `.sh` files were 644
+  on main and `test-package-gates` P12-M2 failed honestly. The worktree
+  and the source ZIP carry 100755 again; the NEXT push must include the
+  mode changes.
+
 ## 2026-12-18 (run 50205916930 repair) — sheytan_nogpu REMOVED: the full GoGPU stack links into every build; three hosted gates repaired; pure-Go fixture completion (NEXT-002)
 
 - **`sheytan_nogpu` is gone repo-wide** (30 files): `gpu_unlinked.go` deleted;

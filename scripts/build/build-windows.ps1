@@ -1598,8 +1598,19 @@ elseif (-not $zipExists) {
     Skip-Gate "package-status-record" "package ZIP missing or empty (upstream package gate failed); no status record can be derived from persisted evidence"
 }
 else {
+    # RUN 50245688224 ROOT CAUSE (reproduced locally): when the Python
+    # writer (write-package-status.py) was ported to the pure-Go tool
+    # (commit 5df586c), the invocation changed from
+    # "python3 <script.py> --flags" to "write-package-status.exe --flags"
+    # but the legacy script-path element was left inside $statusArgs as
+    # the FIRST argument. Go's flag package stops parsing at the first
+    # non-flag argument, so every required flag stayed unset and the
+    # writer exited 2 ("required flag --platform is empty or unset" ...),
+    # failing this gate on every run that actually produced the ZIP
+    # while the bash caller (build-linux.sh) passed because it never
+    # carried the positional. The writer binary is the direct
+    # invocation target; $statusArgs carries FLAGS ONLY.
     $statusArgs = @(
-        (Join-Path $repoRoot "scripts/ci/write-package-status"),
         "--platform", "windows-x64",
         "--package", $zipPath,
         "--package-file", "dist/SHEYTAN-Music-Visualizer-windows-x64.zip",
@@ -1625,7 +1636,6 @@ else {
         }
     }
     & (Join-Path $toolsBin "write-package-status.exe") @statusArgs
-    $writerRc = $LASTEXITCODE
     $writerRc = $LASTEXITCODE
     if ($writerRc -ne 0) {
         Write-Output "ERROR: write-package-status failed with exit code $writerRc"
